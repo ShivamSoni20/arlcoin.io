@@ -95,8 +95,24 @@ const queueOf =
   (request) =>
     handleQueue(request, store, options);
 
+const pkt = (line: string) => (line.length + 4).toString(16).padStart(4, "0") + line;
+
+/** The refs REPO advertises here: `main` and the tag `v1` both sit on COMMIT. */
+const refs = (): Promise<Response> =>
+  Promise.resolve(
+    new Response(
+      pkt("# service=git-upload-pack\n") +
+        "0000" +
+        pkt(`${COMMIT} HEAD\0symref=HEAD:refs/heads/main\n`) +
+        pkt(`${COMMIT} refs/heads/main\n`) +
+        pkt(`${COMMIT} refs/tags/v1\n`) +
+        "0000",
+      { headers: { "content-type": "application/x-git-upload-pack-advertisement" } },
+    ),
+  );
+
 function tools(store: QueueStore, over: { poor?: string[]; queue?: QueueCall } = {}) {
-  const all = arlTools({ chain: chain(over.poor), queue: over.queue ?? queueOf(store) });
+  const all = arlTools({ chain: chain(over.poor), queue: over.queue ?? queueOf(store), refs });
   const run = (name: string, args: Record<string, unknown>) => {
     const tool = all.find((t) => t.name === name);
     assert.ok(tool, name);
@@ -318,6 +334,23 @@ describe("verification tools", () => {
     assert.equal(still.ignored, 2);
   });
 
+  it("pins a branch, a tag or a short id to the commit it names", async () => {
+    const store = memoryStore();
+    const t = tools(store);
+    const full = await t.run("arl_request_verification", { repository: REPO, commit: COMMIT });
+    assert.equal(full.resolved, undefined);
+    for (const ref of ["main", "v1", COMMIT.slice(0, 7), " main "]) {
+      const out = await t.run("arl_request_verification", { repository: REPO, commit: ref });
+      assert.equal(out.status, "open");
+      assert.deepEqual(out.resolved, { from: ref.trim(), commit: COMMIT });
+      assert.equal((out.claim as { commit: string }).commit, COMMIT);
+      // The request is the same claim as one opened with the full id.
+      assert.equal(out.specHash, full.specHash);
+      const read = await t.run("arl_get_verification", { requestId: out.requestId });
+      assert.equal((read.claim as { commit: string }).commit, COMMIT);
+    }
+  });
+
   it("refuses what cannot be pinned", async () => {
     const t = tools(memoryStore());
     const bad = (args: Record<string, unknown>, message: RegExp) =>
@@ -327,8 +360,10 @@ describe("verification tools", () => {
         return true;
       });
     await bad({ repository: "git@github.com:a/b.git", commit: COMMIT }, /https/);
-    await bad({ repository: REPO, commit: "main" }, /full commit id/);
-    await bad({ repository: REPO, commit: COMMIT.slice(0, 7) }, /full commit id/);
+    await bad({ repository: REPO, commit: "no-such-branch" }, /no branch or tag named/);
+    await bad({ repository: REPO, commit: "abcdef0" }, /full commit id/);
+    await bad({ repository: REPO, commit: COMMIT.toUpperCase() }, /full commit id/);
+    await bad({ repository: REPO, commit: "a b" }, /branch, a tag or a short id/);
     await bad({ repository: REPO, commit: COMMIT, runtime: "ruby" }, /runtime/);
     await bad({ repository: REPO, commit: COMMIT, directory: "../etc" }, /relative path/);
     await bad({ repository: REPO, commit: COMMIT, token: "ETH" }, /token/);
@@ -416,7 +451,7 @@ describe("verification tools", () => {
     const bad = await handleHttp(
       new Request("https://arlcoin.io/api/v1/verifications", {
         method: "POST",
-        body: JSON.stringify({ repository: REPO, commit: "main" }),
+        body: JSON.stringify({ repository: REPO, commit: "no-such-branch" }),
       }),
       t.all,
     );

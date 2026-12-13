@@ -75,6 +75,13 @@ that did. Connecting a real shop, carrier or warehouse means having that system 
 events; the check stays the same. Signature recovery is shared with
 `examples/partners/fizzl-guard`.
 
+## Connect a returns system
+
+[`connectors/loop`](connectors/loop) turns Loop Returns webhooks, and
+[`connectors/aftership`](connectors/aftership) turns AfterShip Returns webhooks, into the return
+events of this record: the return request, the carrier's scan and the warehouse's intake. The
+check is the same.
+
 ## From an agent
 
 The same check is a tool on the ARL MCP server (`https://arlcoin.io/mcp`): `arl_check_order_proof` takes the registry and the orders and returns the result above. It calls nobody and holds no key.

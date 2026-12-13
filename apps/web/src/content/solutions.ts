@@ -665,7 +665,7 @@ export const SOLUTIONS: readonly Solution[] = [
       {
         heading: "What is checked",
         items: [
-          "The repository is cloned at the full commit id you give, so the result is about that code and no other.",
+          "The repository is cloned at one full commit id (a branch or tag you give is resolved to it first), so the result is about that code and no other.",
           "Projects with dependencies are supported: npm installs the locked packages and runs npm test, pytest installs requirements.txt and runs pytest.",
           "Projects without dependencies run node --test or python -m unittest straight from the checkout.",
           "The tests run in a container without network, with fixed memory and time limits.",
@@ -681,7 +681,7 @@ export const SOLUTIONS: readonly Solution[] = [
       },
     ],
     steps: [
-      "Push the code to a public repository and copy the full commit id.",
+      "Push the code to a public repository and note the commit, branch or tag.",
       "Open arlcoin.io/verify, paste the repository and the commit, and pick how the project runs its tests.",
       "Wait about a minute while validators re-run the tests.",
       "Share the proof page, or add the badge to the README.",
@@ -896,6 +896,8 @@ export const SOLUTIONS: readonly Solution[] = [
     status: [
       "The checker, the record format and a demo of four orders are open source and run today.",
       "The check is deterministic: anyone can re-run it on the same record and get the same answer.",
+      "Connectors for Loop Returns and AfterShip Returns turn their return events into signed steps of the record.",
+      "AI agents run the same check as a tool, arl_check_order_proof, on the ARL MCP server.",
       "Connecting a store is open as a free pilot, Shopify and WooCommerce first: team@arlcoin.io.",
     ],
     faq: [
@@ -924,6 +926,16 @@ export const SOLUTIONS: readonly Solution[] = [
       {
         label: "Order proof example and demo",
         href: "https://github.com/armanalabsai/arlcoin.io/tree/main/examples/order-proof",
+        external: true,
+      },
+      {
+        label: "Loop Returns connector",
+        href: "https://github.com/armanalabsai/arlcoin.io/tree/main/examples/order-proof/connectors/loop",
+        external: true,
+      },
+      {
+        label: "AfterShip Returns connector",
+        href: "https://github.com/armanalabsai/arlcoin.io/tree/main/examples/order-proof/connectors/aftership",
         external: true,
       },
       { label: "Verification service", href: repo("docs/verification-service.md") },

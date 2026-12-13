@@ -54,6 +54,7 @@ import {
   type SourceFigure,
 } from "../../verifier/src/source.ts";
 import { SpecError, parseSpec, specHash, type ReexecSpec } from "../../verifier/src/spec.ts";
+import { resolveCommit, type RefsCall } from "./gitRef.ts";
 import type { Tool } from "./server.ts";
 
 /** Where the request queue answers, and the page that shows one request to a person. */
@@ -85,6 +86,8 @@ export interface VerifyOptions {
   queue?: QueueCall;
   /** A fresh request id (32 random bytes by default). */
   newRequestId?: () => Hex;
+  /** How a repository's branches and tags are read, to resolve a name to a commit id. */
+  refs?: RefsCall;
 }
 
 /** Reported to the caller as its own mistake (the HTTP API answers 400 for this name). */
@@ -94,6 +97,8 @@ class VerifyInputError extends Error {
 
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 const COMMIT = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
+// A full id in any letter case: never looked up as a branch or tag name.
+const FULL_ID = /^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/;
 
 const stakeAbi = [
   {
@@ -145,9 +150,7 @@ export function claimFromArgs(args: Record<string, unknown>): {
   }
   const commit = args.commit;
   if (typeof commit !== "string" || !COMMIT.test(commit)) {
-    throw new VerifyInputError(
-      "commit must be the full commit id (40 lowercase hex characters), not a branch or a short id",
-    );
+    throw new VerifyInputError("commit must be the full commit id (40 lowercase hex characters)");
   }
   const directory = args.directory;
   if (directory !== undefined && typeof directory !== "string") {
@@ -545,12 +548,16 @@ export function verificationTools(opts: VerifyOptions): Tool[] {
     {
       name: "arl_request_verification",
       description:
-        'Have a claim checked instead of believed: "the tests of this repository pass at this commit". Use it for code an AI assistant (or anyone) says is finished. Opens a request on ARL\'s verification queue; staked validators re-run the tests in an isolated container without network and sign the result. Needs a public https repository and the full commit id. Pick the runtime the project uses: "npm" installs the locked dependencies (package-lock.json) and runs npm test; "pytest" installs requirements.txt and runs pytest; "node" (node --test) and "python" (python -m unittest discover) run from the checkout alone, with no install. Returns a requestId and a proof page; read the outcome with arl_get_verification. Checks only what can be re-run, never opinions. If the queue charges a fee, the terms are returned instead: the user pays them from their own wallet and the call is repeated with paymentTx.',
+        'Have a claim checked instead of believed: "the tests of this repository pass at this commit". Use it for code an AI assistant (or anyone) says is finished. Opens a request on ARL\'s verification queue; staked validators re-run the tests in an isolated container without network and sign the result. Needs a public https repository and a commit: the full commit id, or a branch, tag or short id that is resolved to the full id before the request opens. Pick the runtime the project uses: "npm" installs the locked dependencies (package-lock.json) and runs npm test; "pytest" installs requirements.txt and runs pytest; "node" (node --test) and "python" (python -m unittest discover) run from the checkout alone, with no install. Returns a requestId and a proof page; read the outcome with arl_get_verification. Checks only what can be re-run, never opinions. If the queue charges a fee, the terms are returned instead: the user pays them from their own wallet and the call is repeated with paymentTx.',
       inputSchema: {
         type: "object",
         properties: {
           repository: { type: "string", description: "https URL of the public git repository" },
-          commit: { type: "string", description: "Full commit id (40 hex characters)" },
+          commit: {
+            type: "string",
+            description:
+              "Full commit id (40 hex characters). A branch, a tag or a short id is also taken: it is resolved once to the full id it names now, and the check is pinned to that id",
+          },
           runtime: { type: "string", enum: [...CLAIM_RUNTIMES], default: "node" },
           directory: {
             type: "string",
@@ -592,7 +599,15 @@ export function verificationTools(opts: VerifyOptions): Tool[] {
         additionalProperties: false,
       },
       async run(args) {
-        return await open(claimFromArgs(args), args);
+        const { repository, commit } = args;
+        if (typeof repository !== "string" || typeof commit !== "string" || FULL_ID.test(commit)) {
+          return await open(claimFromArgs(args), args);
+        }
+        // A branch, a tag or a short id: read which commit it names now and pin the check to it.
+        const ref = commit.trim();
+        const pinned = await resolveCommit(repository, ref, opts.refs);
+        const out = await open(claimFromArgs({ ...args, commit: pinned }), args);
+        return { ...out, resolved: { from: ref, commit: pinned } };
       },
     },
     {

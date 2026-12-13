@@ -78,7 +78,7 @@ signatures back:
 
 ## One call: do the tests pass at this commit?
 
-The most common claim needs no spec written by hand. Name a public repository and a full commit id;
+The most common claim needs no spec written by hand. Name a public repository and a commit (the full id, or a branch, tag or short id, which is resolved to the full id before the request opens);
 the spec is built for you and its passing result is known in advance, so the request already names
 the deliverable validators must reproduce:
 

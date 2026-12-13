@@ -41,6 +41,10 @@ const field =
   "h-11 rounded-[12px] border border-line bg-transparent px-3 font-mono text-[15px] text-fg";
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const ID = /^0x[0-9a-fA-F]{64}$/;
+const FULL_COMMIT = /^[0-9a-fA-F]{40}$/;
+/** A finished check, to look at before starting one. */
+const EXAMPLE_PROOF =
+  "/verify/?id=0xb5d6bbc2f0e9dfe3252a3bbe6b49e499e9fde1d50f620bfcb21a9237c56ae36e";
 
 const HEADLINE = {
   approved: "Verified: the tests pass",
@@ -177,7 +181,11 @@ export function VerificationProof() {
             }
           : {
               repository: text("repository"),
-              commit: text("commit").toLowerCase(),
+              // A full id is sent in lower case; a branch or tag keeps its spelling and the
+              // API resolves it to the full id before the request opens.
+              commit: FULL_COMMIT.test(text("commit"))
+                ? text("commit").toLowerCase()
+                : text("commit"),
               runtime: text("runtime"),
               ...(directory === "" ? {} : { directory }),
               ...(assistant === "" ? {} : { assistant }),
@@ -220,7 +228,11 @@ export function VerificationProof() {
           locked packages are installed (needs <code>package-lock.json</code>), or{" "}
           <code>pytest</code> after <code>requirements.txt</code> is installed. Without any install:{" "}
           <code>node --test</code> or <code>python -m unittest discover</code>. The tests always run
-          without network, and a repository with no tests cannot be checked.
+          without network, and a repository with no tests cannot be checked.{" "}
+          <a href={EXAMPLE_PROOF} className={link} data-testid="verify-example">
+            See a finished check
+          </a>
+          .
         </p>
         <label className="flex flex-col gap-2 text-[14px] text-fg-muted sm:col-span-2">
           Public repository (https)
@@ -234,14 +246,18 @@ export function VerificationProof() {
           />
         </label>
         <label className="flex flex-col gap-2 text-[14px] text-fg-muted sm:col-span-2">
-          Commit (the full 40-character id)
+          Commit, branch or tag
           <input
             name="commit"
             required
-            pattern="[0-9a-fA-F]{40}"
-            placeholder="07d6c7859852c1d7657867bdfb3cee452e9420d6"
+            maxLength={200}
+            placeholder="main, v1.2.0 or 07d6c7859852c1d7657867bdfb3cee452e9420d6"
             className={field}
           />
+          <span className="text-[13px] leading-[1.5]">
+            A branch, a tag or a short id is resolved once to the full commit id it names now. The
+            check is pinned to that id, and the proof shows it.
+          </span>
         </label>
         <label className="flex flex-col gap-2 text-[14px] text-fg-muted">
           Tests

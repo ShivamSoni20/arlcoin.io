@@ -20,7 +20,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: "How do I check code that an AI wrote?",
     answer:
-      "Open arlcoin.io/verify, paste the public repository and the full commit id, and pick how the project runs its tests. Staked validators re-run the tests in an isolated container and sign the result, usually in about a minute. You get a public proof page and a badge for the README. It is free and needs no wallet, account or key.",
+      "Open arlcoin.io/verify, paste the public repository and a commit, branch or tag, and pick how the project runs its tests. Staked validators re-run the tests in an isolated container and sign the result, usually in about a minute. You get a public proof page and a badge for the README. It is free and needs no wallet, account or key.",
   },
   {
     question: "Which projects can be verified in one click?",

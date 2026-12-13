@@ -46,6 +46,7 @@ import { partnerTools } from "./partnerChecks.ts";
 import { payeeTool } from "./payee.ts";
 import { x402PaymentTool } from "./paymentGuard.ts";
 import type { Tool } from "./server.ts";
+import type { RefsCall } from "./gitRef.ts";
 import { verificationTools, type QueueCall } from "./verify.ts";
 
 /** The chain reads the tools need (a viem PublicClient satisfies it). */
@@ -82,6 +83,8 @@ export interface ToolOptions {
    * arlcoin.io/api/v1 by default; the hosted server passes the queue it runs itself.
    */
   queue?: QueueCall;
+  /** How a repository's branches and tags are read; over https by default. */
+  refs?: RefsCall;
   /**
    * Readers for the other chains the ERC-8004 IdentityRegistry lives on, by name. Public RPCs
    * by default; tests pass their own.
@@ -1025,6 +1028,7 @@ export function arlTools(opts: ToolOptions): Tool[] {
       chain: opts.chain,
       deployments,
       ...(opts.queue ? { queue: opts.queue } : {}),
+      ...(opts.refs ? { refs: opts.refs } : {}),
     }),
   ];
 }
