@@ -640,8 +640,26 @@ delivery, and the payment is released only when the check passes.
 
 ## Training-data disclosure proofs: Crovia
 
-[Crovia](https://croviatrust.com): "Crovia publishes signed, verifiable observations of what AI
+[Crovia Trust](https://croviatrust.com): "Crovia publishes signed, verifiable observations of what AI
 providers disclose about their training data."
+
+Pilot on Base Mainnet (job 9): the job was to check a signed Crovia TACET silence proof offline,
+with Crovia's own verifier, against a pinned copy of the TACET trust root. The proof, the trust root
+and the container that runs the check were pinned by hash in the job's specification. Two staked
+ARL validators each re-ran the same check and both approved. No challenge was raised in the
+challenge window, and the escrow then paid the provider 147 ARL. Crovia independently reproduced
+the offline verification and confirmed that its locally calculated specification and deliverable
+hashes matched the values recorded for job 9.
+
+- Public job record: https://arlcoin.io/explorer?q=ARL-9
+- Every on-chain step: https://arlcoin.io/api/v1/jobs/ARL/9/audit
+- Settlement transaction:
+  https://basescan.org/tx/0x849d1137172eaa51eea13bc18c3b20937192d174f4129b7135e2c2d6dda7f8d8
+- Checker source at the revision referenced by the job 9 specification:
+  [examples/partners/crovia-tacet](https://github.com/armanalabsai/arlcoin.io/tree/e6da123625591bf2a869ce73020f21aa9ef5a9d1/examples/partners/crovia-tacet)
+
+Scope: the validators ran the offline check. The drand round and the Bitcoin anchors of the proof
+need the network and were not part of this run; anyone can check them with Crovia's tools.
 
 ## Pinned input evidence: FairSeal
 

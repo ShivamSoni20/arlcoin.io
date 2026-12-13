@@ -6,6 +6,7 @@ documents that back it. What is deployed on Base Mainnet is recorded in
 
 ## 2026-12-13
 
+- Crovia Trust pilot (job 9) written up: two staked validators re-ran Crovia's own verifier offline on a pinned TACET proof and trust root, both approved, and the escrow paid the provider 147 ARL on Base Mainnet. Crovia reproduced the check and its hashes match the job record. See [docs/frameworks.md](docs/frameworks.md) and [examples/partners/crovia-tacet](examples/partners/crovia-tacet).
 - Order proof: a connector for shops that run returns on AfterShip Returns. It maps the `return.submitted`, `return.shipment.updated` and `return.receiving.created` webhooks onto the `return_request`, `return_scan` and `return_intake` events of the order proof record and verifies AfterShip's webhook signature (base64 HMAC-SHA256 of the raw body); the carrier's weight and what the warehouse found are passed in by the party that measured them. The unchanged check approves a clean return and holds an empty box, a used item and a swapped item ([examples/order-proof/connectors/aftership](examples/order-proof/connectors/aftership)).
 - Order proof page and README name the Loop Returns and AfterShip Returns connectors and the `arl_check_order_proof` agent tool.
 
