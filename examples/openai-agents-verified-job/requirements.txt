@@ -1,0 +1,3 @@
+arl-protocol==0.7.6
+openai-agents==0.27.0
+pytest==9.0.3

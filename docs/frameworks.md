@@ -48,6 +48,10 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+For an OpenAI Agent with ARL job, submission, verdict-polling and receipt tools, see the
+[offline verified-job example](../examples/openai-agents-verified-job/README.md). Run its demo
+with `python examples/openai-agents-verified-job/demo.py` from the repository root.
+
 ## LangChain and LangGraph (Python)
 
 With [`langchain-mcp-adapters`](https://github.com/langchain-ai/langchain-mcp-adapters):
