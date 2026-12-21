@@ -1,0 +1,460 @@
+{
+  "name": "Verify a paid AI job with ARL",
+  "nodes": [
+    {
+      "id": "arl-1",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-60, -280],
+      "parameters": {
+        "width": 530,
+        "height": 220,
+        "color": 5,
+        "content": "## 1 · Set the terms\nEnter the seller’s agent ID, task, public task URI and staked committee in **Job settings**. Check the budget and deadline. Choose your own score cutoffs in basis points."
+      }
+    },
+    {
+      "id": "arl-2",
+      "name": "Policy",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [490, -280],
+      "parameters": {
+        "width": 530,
+        "height": 220,
+        "color": 4,
+        "content": "## 2 · Screen the seller\nRead the score and registered owner together. Low scores stop here. Missing history, a different owner or a borderline score go to review. Neither path spends funds."
+      }
+    },
+    {
+      "id": "arl-3",
+      "name": "Escrow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1040, -280],
+      "parameters": {
+        "width": 420,
+        "height": 220,
+        "color": 3,
+        "content": "## 3 · Fund once\nSelect your Base wallet credential. **Open Task spends real funds.** The provider approves the committee and submits work separately. Never restart here to check progress."
+      }
+    },
+    {
+      "id": "arl-4",
+      "name": "Monitoring",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1480, -280],
+      "parameters": {
+        "width": 580,
+        "height": 220,
+        "color": 6,
+        "content": "## 4 · Wait for settlement\nCheck the same job every five minutes. Only a final approval and completed escrow count as success. Pending votes loop until the poll limit in Job settings."
+      }
+    },
+    {
+      "id": "arl-5",
+      "name": "Delivery",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2080, -280],
+      "parameters": {
+        "width": 520,
+        "height": 220,
+        "color": 5,
+        "content": "## 5 · Tell the buyer\nReplace the destination in **Notify buyer**. Send the decision, job link and next steps. A local timeout does not refund escrow or change its deadline."
+      }
+    },
+    {
+      "id": "arl-6",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 60],
+      "parameters": {}
+    },
+    {
+      "id": "arl-7",
+      "name": "Job settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [180, 60],
+      "parameters": {
+        "jsCode": "return [{ json: {\n  agentId: 'REPLACE_WITH_AGENT_ID',\n  provider: 'REPLACE_WITH_PROVIDER_ADDRESS',\n  task: {}, // Paste the complete arl-task/1 object here.\n  taskUri: 'https://example.com/task.json',\n  committee: 'REPLACE_WITH_COMMA_SEPARATED_ADDRESSES',\n  approveAt: 8500,\n  reviewAt: 6000,\n  maxPolls: 288\n} }];"
+      }
+    },
+    {
+      "id": "arl-8",
+      "name": "Seller passport",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [360, 60],
+      "parameters": {
+        "url": "=https://arlcoin.io/api/v1/agents/{{ encodeURIComponent($json.agentId) }}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "id": "arl-9",
+      "name": "Check score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [550, 60],
+      "parameters": {
+        "jsCode": "const cfg = $('Job settings').first().json;\nconst { registered, owner, score_bps: score } = $input.first().json;\nconst { approveAt, reviewAt, maxPolls } = cfg;\nif (![approveAt, reviewAt, maxPolls].every(Number.isSafeInteger) ||\n    reviewAt < 0 || approveAt <= reviewAt || approveAt > 10000 || maxPolls < 1)\n  throw new Error('Check score thresholds and poll limit');\nconst matches = registered === true && /^0x[0-9a-f]{40}$/i.test(owner) &&\n  owner.toLowerCase() === cfg.provider.toLowerCase();\nconst valid = matches && Number.isInteger(score) && score >= 0 && score <= 10000;\nconst decision = !valid ? 'review' : score >= approveAt ? 'approve' :\n  score >= reviewAt ? 'review' : 'reject';\nreturn [{ json: { decision, score, agentId: cfg.agentId } }];"
+      }
+    },
+    {
+      "id": "arl-10",
+      "name": "Approve?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [740, 60],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.decision }}",
+              "operation": "equal",
+              "value2": "approve"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "arl-11",
+      "name": "Review?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [940, 340],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.decision }}",
+              "operation": "equal",
+              "value2": "review"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "arl-12",
+      "name": "Manual review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1170, 260],
+      "parameters": {
+        "jsCode": "return [{ json: { ...$input.first().json, message: 'Check seller identity and history before paying. No job opened.' } }];"
+      }
+    },
+    {
+      "id": "arl-13",
+      "name": "Decline seller",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1170, 460],
+      "parameters": {
+        "jsCode": "return [{ json: { ...$input.first().json, message: 'Below the review threshold. No job opened.' } }];"
+      }
+    },
+    {
+      "id": "arl-14",
+      "name": "Open Task",
+      "type": "n8n-nodes-arl.arl",
+      "typeVersion": 1,
+      "position": [1170, 40],
+      "parameters": {
+        "operation": "openTask",
+        "provider": "={{ $('Job settings').first().json.provider }}",
+        "task": "={{ $('Job settings').first().json.task }}",
+        "taskUri": "={{ $('Job settings').first().json.taskUri }}",
+        "committee": "={{ $('Job settings').first().json.committee }}"
+      },
+      "credentials": {
+        "arlWalletApi": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Buyer Base wallet"
+        }
+      }
+    },
+    {
+      "id": "arl-15",
+      "name": "Wait five minutes",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1510, 40],
+      "parameters": {
+        "amount": 5,
+        "unit": "minutes"
+      }
+    },
+    {
+      "id": "arl-16",
+      "name": "Read job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1700, 40],
+      "parameters": {
+        "url": "=https://arlcoin.io/api/v1/jobs/{{ $('Open Task').first().json.token }}/{{ $('Open Task').first().json.jobId }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "arl-17",
+      "name": "Decide verdict",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1890, 40],
+      "parameters": {
+        "jsCode": "const { token, jobId } = $('Open Task').first().json;\nconst job = $input.first().json;\nconst phase = job.verdict?.phaseName;\nconst matches = job.verified === true && job.token === token && String(job.jobId) === jobId;\nlet verdict = 'pending';\nif (matches && job.status === 'Completed' && phase === 'Finalized') verdict = 'approved';\nelse if (matches && job.status === 'Rejected') verdict = 'rejected';\nelse if (matches && job.status === 'Expired') verdict = 'expired';\nelse if ($runIndex + 1 >= $('Job settings').first().json.maxPolls) verdict = 'timeout';\nconst jobLink = 'https://arlcoin.io/api/v1/jobs/' + token + '/' + jobId;\nreturn [{ json: { verdict, jobLink, jobId, token, phase, status: job.status } }];"
+      }
+    },
+    {
+      "id": "arl-18",
+      "name": "Still pending?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1890, 290],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.verdict }}",
+              "operation": "equal",
+              "value2": "pending"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "arl-19",
+      "name": "Paid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [2110, 290],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.verdict }}",
+              "operation": "equal",
+              "value2": "approved"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "arl-20",
+      "name": "Refund guidance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2290, 440],
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nconst message = result.verdict === 'timeout'\n  ? 'Monitoring timed out. Check the linked job. If still unfinished after the escrow deadline, use ARL Claim Refund with this token and job ID. Do not fund again.'\n  : 'Escrow returned funds to the buyer. Check the job audit for the refund transaction.';\nreturn [{ json: { ...result, message } }];"
+      }
+    },
+    {
+      "id": "arl-21",
+      "name": "Notify buyer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2480, 230],
+      "parameters": {
+        "method": "POST",
+        "url": "https://replace-me.invalid/buyer",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Job settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Job settings": {
+      "main": [
+        [
+          {
+            "node": "Seller passport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seller passport": {
+      "main": [
+        [
+          {
+            "node": "Check score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check score": {
+      "main": [
+        [
+          {
+            "node": "Approve?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve?": {
+      "main": [
+        [
+          {
+            "node": "Open Task",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review?": {
+      "main": [
+        [
+          {
+            "node": "Manual review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decline seller",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open Task": {
+      "main": [
+        [
+          {
+            "node": "Wait five minutes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait five minutes": {
+      "main": [
+        [
+          {
+            "node": "Read job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read job": {
+      "main": [
+        [
+          {
+            "node": "Decide verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide verdict": {
+      "main": [
+        [
+          {
+            "node": "Still pending?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still pending?": {
+      "main": [
+        [
+          {
+            "node": "Wait five minutes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Paid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Paid?": {
+      "main": [
+        [
+          {
+            "node": "Notify buyer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refund guidance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refund guidance": {
+      "main": [
+        [
+          {
+            "node": "Notify buyer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

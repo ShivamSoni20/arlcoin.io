@@ -45,6 +45,39 @@ submission, and either completes (paying the provider) or rejects (refunding the
 3. Select your **ARL Wallet API** credential on each ARL node (never commit private keys into
    workflow files).
 
+## Screen a seller and track a verified AI job
+
+Import [verified-job-workflow.json](./examples/verified-job-workflow.json) to check one seller,
+fund a verified task and send the buyer a result. The manual trigger starts a **new purchase**.
+
+![The complete workflow in n8n, from seller screening through escrow and buyer notification](./verified-job-workflow.png)
+
+1. Install the community node as above. Choose **Import from File** in the workflow menu.
+2. In **Job settings**, enter the seller's Base ERC-8004 agent ID as text and their provider
+   address. Paste the complete [arl-task/1](../../spec/arl-task/) object into `task`, set
+   `taskUri` to its public HTTPS or IPFS copy and enter comma-separated staked validator
+   addresses in `committee`. Check the task's payment token, budget in base units, deadline,
+   policy and committee size.
+3. Adjust `approveAt` and `reviewAt` in basis points. The Agent API passport supplies both
+   the score and owner. By default, 8500 or higher approves, 6000–8499 pauses purchasing
+   for manual review and lower scores decline. An unknown score or owner mismatch also ends
+   in review. Inspect the last node's output for these unpaid decisions.
+4. Select the buyer's **ARL Wallet API** credential on **Open Task** with a Base Mainnet RPC.
+   This operation signs directly using the stored credential, creating the job, configuring
+   the committee and funding escrow in one workflow step. Share the returned token and job ID
+   with the provider so they can approve the committee and submit work after validators accept.
+5. Replace the invalid URL on **Notify buyer** with your buyer notification webhook and set
+   authentication there, or substitute a messaging node. It receives a JSON POST with
+   `verdict`, `jobLink` (the public job record), `token`, `jobId` and refund guidance when needed.
+   Configure delivery before running the workflow.
+
+The workflow polls every five minutes for up to `maxPolls` reads (288 by default, about a day).
+Allow enough time for submission, voting and challenges. Failed reads count toward the limit.
+Only a finalized, completed job reports approval. Rejected or expired escrow has returned
+the funds. A monitoring timeout leaves escrow unchanged. Check the linked record and use
+**Claim Refund** for an unfinished job after its on-chain deadline. If a run stops after
+opening escrow, check the wallet and job history before retrying. Restarting can pay twice.
+
 ## Contracts
 
 | Escrow          | Address on Base Mainnet                      |
