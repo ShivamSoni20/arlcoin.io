@@ -20,12 +20,14 @@ re-ran and approved.
 | `score_ok`                                                | yes                            |
 | `score_too_low`                                           | no                             |
 | `no_arl_identity`, `no_arl_record`, `no_verified_job`     | only up to `maxUnknownMinor`   |
-| `lookup_failed`                                           | only up to `maxUnknownMinor`   |
+| `lookup_failed`                                           | no, at any amount              |
 | `over_limit`, `bad_amount`                                | no, and nothing is looked up   |
 
 The defaults are `minScoreBps` 8000 and `maxUnknownMinor` 0, so an unknown merchant is refused. A
-failed lookup is treated as no record, never as an approval. Amounts are in the currency's smallest
-unit. `arlWallet` is the address the merchant publishes as its ARL identity, for example in its
+failed lookup never pays: when the record cannot be read (an error, an answer that is not the
+record, no answer within `lookupTimeoutMs`, 10 seconds by default for the whole lookup) the merchant
+is refused at any amount, and a score that could not be read is not skipped. Amounts are in the
+currency's smallest unit. `arlWallet` is the address the merchant publishes as its ARL identity, for example in its
 order-proof registry.
 
 ## Run it

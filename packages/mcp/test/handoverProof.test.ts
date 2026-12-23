@@ -90,6 +90,41 @@ describe("handover proof", () => {
     assert.equal(r.records[3]?.settlement, undefined);
   });
 
+  it("does not release on a step whose event failed its own check", async () => {
+    // Security report 2026-12-22: the decision looked for the release step among every event of
+    // the file, also the ones the check had refused.
+    const forged = copy(records);
+    const received = recordsOf(forged)[0]?.events.find((e) => e.step === "received");
+    (received as { signature?: string }).signature = `0x${"11".repeat(65)}`;
+    const r = await checkHandover(registry, forged, { "C-2001": { release_on: "received" } });
+    const rec = r.records[0];
+    assert.equal(rec?.last_step, "arrived");
+    assert.equal(rec.rejected_events[0]?.step, "received");
+    assert.deepEqual(rec.settlement, { action: "wait", reasons: [] });
+  });
+
+  it("reads lateness from the last accepted step, whatever follows it in the file", async () => {
+    const late = copy(records);
+    const events = recordsOf(late)[0]?.events ?? [];
+    const last = events.at(-1) as { step: string; ts: number };
+    events.push({ ...copy(last), ts: 1, signature: `0x${"11".repeat(65)}` } as Rec["events"][0]);
+    const r = await checkHandover(registry, late, { "C-2001": { deliver_by: last.ts - 10 } });
+    const rec = r.records[0];
+    assert.equal(rec?.complete, true);
+    assert.equal(rec.rejected_events.length, 1);
+    assert.deepEqual(rec.settlement, { action: "hold", reasons: ["late"] });
+  });
+
+  it("a claim signed after the delivery does not make the delivery late", async () => {
+    const received = recordsOf(records)[2]?.events.find((e) => e.step === "received");
+    const r = await checkHandover(registry, records, {
+      "C-2003": { deliver_by: (received?.ts ?? 0) + 3600 },
+    });
+    const rec = r.records[2];
+    assert.equal(rec?.claim, "contradicted");
+    assert.deepEqual(rec.settlement, { action: "release", reasons: [] });
+  });
+
   it("refuses an unknown file and is offered as a tool", async () => {
     await assert.rejects(
       checkHandover(registry, { version: "x", records: [] }),

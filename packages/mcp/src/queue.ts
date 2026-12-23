@@ -527,7 +527,13 @@ async function addSignature(
     ...signed,
     verdict: { ...signed.verdict, issuedAt: signed.verdict.issuedAt.toString() },
   };
-  await store.putSignature(requestId, { signer, verdict, postedAt: now });
+  try {
+    await store.putSignature(requestId, { signer, verdict, postedAt: now });
+  } catch {
+    // The database refused the row or could not be reached. The validator posts again on its next
+    // pass, so it is told so in JSON; an uncaught error would answer with an HTML error page.
+    throw new QueueError(503, "the verdict could not be stored; post it again later");
+  }
   return reply(200, { stored: true, requestId, signer });
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { getAddress, type Address } from "viem";
+import { getAddress, parseAbiItem, toEventSelector, type AbiEvent, type Address } from "viem";
 
 import {
   WATCHED,
@@ -56,16 +56,42 @@ describe("protocol event alerts (S-4)", () => {
     assert.equal(config.chainId, 8453);
   });
 
-  it("alerts on disputes, slashes, refused refunds, expired disputes and failed feedback only", () => {
+  it("alerts on disputes, slashes, refused refunds and payments, expired disputes and failed feedback only", () => {
     const alerts = WATCHED.filter((w) => w.level === "alert").map((w) => w.event.name);
     assert.deepEqual(alerts.sort(), [
       "DisputeExpired",
       "Disputed",
       "FeedbackFailed",
+      "PaymentDeferred",
+      "RefundDeferred",
       "RefundDeferred",
       "Slashed",
     ]);
     for (const w of WATCHED) if (w.level === "alert") assert.ok(w.action);
+  });
+
+  it("reads the escrow's deferred refund and payment with the events the escrow emits", () => {
+    // Security report 2026-12-22: the escrow has emitted RefundDeferred with the client and the
+    // amount since it took the refund over from the evaluator, and only the evaluator's older
+    // event was watched, so the alert could not fire on the live escrows.
+    const source = readFileSync(
+      new URL("../../../contracts/src/ARLJobs.sol", import.meta.url),
+      "utf8",
+    );
+    const emitted = new Set(
+      [...source.matchAll(/^\s*event\s+(\w+\s*\([^;]*\))\s*;/gm)].map((m) =>
+        toEventSelector(parseAbiItem(`event ${(m[1] ?? "").replace(/\s+/g, " ")}`) as AbiEvent),
+      ),
+    );
+    const onEscrow = WATCHED.filter((w) => w.kind === "jobs");
+    for (const w of onEscrow) assert.ok(emitted.has(toEventSelector(w.event)), w.event.name);
+    assert.deepEqual(
+      onEscrow
+        .filter((w) => w.level === "alert")
+        .map((w) => w.event.name)
+        .sort(),
+      ["PaymentDeferred", "RefundDeferred"],
+    );
   });
 
   it("scans in bounded windows, sorts by block and counts alerts", async () => {

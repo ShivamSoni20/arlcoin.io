@@ -15,7 +15,7 @@ export function SiteLinks({ current }: { current?: "contact" | "faq" | "about" |
       <SiteSearch index={SEARCH_INDEX} />
       {/* The app is a separate static export under /app, so a plain anchor loads it. */}
       <a href={withBase("/app/")} className={`${tap} group`}>
-        <span className="glass-pill inline-flex h-9 items-center rounded-full px-3 text-[15px] font-semibold whitespace-nowrap text-[#f4efe6] min-[440px]:px-5">
+        <span className="glass-pill inline-flex h-10 items-center rounded-full px-3 text-[15px] font-semibold whitespace-nowrap text-[#f4efe6] min-[440px]:px-5">
           <span className="min-[440px]:hidden">App</span>
           <span className="hidden min-[440px]:inline">Open app</span>
         </span>

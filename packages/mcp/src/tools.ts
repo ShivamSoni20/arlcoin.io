@@ -68,6 +68,8 @@ export interface ToolOptions {
   chain: ChainReader;
   /** Escrow and evaluator per token; Base Mainnet by default. */
   deployments?: Record<Token, TaskDeployment>;
+  /** Earlier evaluators per token, whose verdicts the verification tools still read. */
+  retired?: Record<Token, readonly Address[]>;
   /**
    * A client for wide log reads (the agent score). Defaults to `chain`; a server whose `chain`
    * falls back across endpoints with small getLogs limits passes one endpoint that accepts
@@ -1032,6 +1034,7 @@ export function arlTools(opts: ToolOptions): Tool[] {
     ...verificationTools({
       chain: opts.chain,
       deployments,
+      ...(opts.retired ? { retired: opts.retired } : {}),
       ...(opts.queue ? { queue: opts.queue } : {}),
       ...(opts.refs ? { refs: opts.refs } : {}),
     }),

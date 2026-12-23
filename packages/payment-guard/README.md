@@ -20,7 +20,7 @@ const paid = withX402Client(mcpClient, {
   network: "eip155:8453",
   confirmationCallback: arlPaymentGuard({
     minScoreBps: 8000, // pay sellers whose verified jobs pass at least 80% of the time
-    maxUnknownAmount: 10_000n, // 0.01 USDC to sellers with no ARL record yet
+    maxUnknownAmount: 10_000n, // atomic units: 0.01 USDC to sellers with no ARL record yet
     onDecision: (d) => console.log(d.approve, d.reason, d.proof),
   }),
 });
@@ -70,7 +70,16 @@ before `arl_open_task` sends any transaction.
 - The seller's wallet (`payTo`, or the MPP `recipient`) on the public Agent API at
   `https://arlcoin.io/api/v1`: the agents it stands behind, then their verified score.
 - Pays when the best score is at least `minScoreBps` (default 7000). A seller with no ARL record,
-  or no finished verified job, is paid only up to `maxUnknownAmount` (default 10000 atomic units).
+  or no finished verified job, is paid only up to `maxUnknownAmount`.
+- `maxUnknownAmount` counts atomic units of whatever token the seller asks for. The default 10000
+  is 0.01 of a 6-decimal token such as USDC, and more of a token with fewer decimals. Set it for
+  the tokens your agent pays with, or 0 to pay only sellers with a record.
+- A failed lookup never pays. When the record cannot be read (no answer within `lookupTimeoutMs`,
+  default 10 seconds for the whole lookup; an error; an answer that is not the record) the payment
+  is refused at any amount, and the decision carries `lookupFailed`. A score that could not be
+  read is not skipped: it may be the failing one.
+- An offer must name its amount in plain decimal digits. One that names none is refused. One that
+  names both `amount` and `maxAmountRequired` is judged by the larger.
 - Every decision carries `proof`: the seller's public ARL record, which anyone can open.
 - x402: every offered requirement must pass, since the client may pick any of them.
 - Chains: Base by default for x402. The mppx hook also looks sellers up on other EVM chains

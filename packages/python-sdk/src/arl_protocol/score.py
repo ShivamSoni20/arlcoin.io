@@ -26,13 +26,13 @@ AGENT_API = "https://arlcoin.io/api/v1"
 Get = Callable[[str], dict]
 
 
-def http_get(url: str) -> dict:
+def http_get(url: str, timeout: float = 60) -> dict:
     """GET JSON; an API refusal (4xx/5xx) becomes ArlError with its reason."""
     if not url.startswith("https://") and not url.startswith("http://localhost"):
         raise ArlError("the Agent API must be reached over https")
     request = urllib.request.Request(url, headers={"user-agent": "arl-protocol-python"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 (checked above)
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (checked above)
             return json.loads(response.read())
     except urllib.error.HTTPError as error:
         try:

@@ -10,9 +10,10 @@ const load = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")
 const registry = load("./demo/registry.json");
 const records = load("./demo/records.json");
 /** The check result and the signed events of one demo record, optionally cut after n events. */
-function one(id, n) {
+function one(id, n, change) {
   const rec = JSON.parse(JSON.stringify(records.records.find((r) => r.record_id === id)));
   if (n !== undefined) rec.events = rec.events.slice(0, n);
+  change?.(rec.events);
   const result = checkRecords(registry, { version: records.version, records: [rec] }).records[0];
   return { result, events: rec.events };
 }
@@ -48,5 +49,43 @@ describe("conditional settlement", () => {
     assert.deepEqual(d, { action: "hold", reasons: ["late"] });
     const ok = decide(result, { deliver_by: received.ts - 3600, late_after_hours: 2 }, events);
     assert.equal(ok.action, "release");
+  });
+
+  const BOGUS = `0x${"11".repeat(65)}`;
+
+  it("does not release on a step whose event failed its own check", () => {
+    const { result, events } = one("C-2001", undefined, (all) => {
+      all.find((e) => e.step === "received").signature = BOGUS;
+    });
+    assert.equal(result.last_step, "arrived");
+    assert.equal(result.rejected_events[0].step, "received");
+    assert.deepEqual(decide(result, { release_on: "received" }, events), {
+      action: "wait",
+      reasons: [],
+    });
+  });
+
+  it("reads lateness from the last accepted step, whatever follows it in the file", () => {
+    let last;
+    const { result, events } = one("C-2001", undefined, (all) => {
+      last = all.at(-1);
+      all.push({ ...last, ts: 1, signature: BOGUS });
+    });
+    assert.equal(result.complete, true);
+    assert.equal(result.rejected_events.length, 1);
+    assert.deepEqual(decide(result, { deliver_by: last.ts - 10 }, events), {
+      action: "hold",
+      reasons: ["late"],
+    });
+  });
+
+  it("a claim signed after the delivery does not make the delivery late", () => {
+    const { result, events } = one("C-2003");
+    const received = events.find((e) => e.step === "received");
+    assert.equal(result.claim, "contradicted");
+    assert.deepEqual(decide(result, { deliver_by: received.ts + 3600 }, events), {
+      action: "release",
+      reasons: [],
+    });
   });
 });

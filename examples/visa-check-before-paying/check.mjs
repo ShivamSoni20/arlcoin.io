@@ -11,6 +11,35 @@
 
 const DEFAULT_API = "https://arlcoin.io/api/v1";
 
+/** The ARL record could not be read. A merchant is never paid on that. */
+class LookupFailed extends Error {}
+
+/** The time one lookup may take: `signal` stops its calls, `up` rejects when the time is over. */
+function timeLimit(ms) {
+  const stop = new AbortController();
+  let timer;
+  const up = new Promise((_resolve, reject) => {
+    // A timer of its own: AbortSignal.timeout does not keep a Node process alive.
+    timer = setTimeout(() => {
+      stop.abort();
+      reject(new LookupFailed("no answer in time"));
+    }, ms);
+  });
+  up.catch(() => {});
+  return { signal: stop.signal, up, clear: () => clearTimeout(timer) };
+}
+
+/** One ARL API call. Racing `limit.up` holds the limit even for a fetch that ignores its signal. */
+async function read(f, url, limit) {
+  try {
+    const res = await Promise.race([f(url, { signal: limit.signal }), limit.up]);
+    if (!res.ok) throw new LookupFailed(`status ${res.status}`);
+    return await Promise.race([res.json(), limit.up]);
+  } catch (e) {
+    throw e instanceof LookupFailed ? e : new LookupFailed("no answer");
+  }
+}
+
 /**
  * Decide whether the agent may pay this merchant.
  *
@@ -18,7 +47,9 @@ const DEFAULT_API = "https://arlcoin.io/api/v1";
  *   `arlWallet` is the address the merchant publishes as its ARL identity (for example in its
  *   order-proof registry). `amountMinor` is the price in the currency's smallest unit.
  * @param {{ minScoreBps?: number, maxUnknownMinor?: number, maxAmountMinor?: number,
- *   apiBase?: string, fetch?: typeof fetch }} [policy]
+ *   lookupTimeoutMs?: number, apiBase?: string, fetch?: typeof fetch }} [policy]
+ *   `lookupTimeoutMs` is the longest the whole lookup may take (10 seconds by default). A lookup
+ *   that fails refuses the merchant at any amount.
  */
 export async function checkMerchant(offer, policy = {}) {
   const min = policy.minScoreBps ?? 8000;
@@ -29,60 +60,49 @@ export async function checkMerchant(offer, policy = {}) {
   const amount = offer.amountMinor;
   const base = { merchantName: offer.merchantName, amountMinor: amount, currency: offer.currency };
 
-  if (!Number.isSafeInteger(amount) || amount <= 0) {
-    return {
-      ...base,
-      allow: false,
-      scoreBps: null,
-      agentId: null,
-      proof: null,
-      reason: "bad_amount",
-    };
-  }
-  if (policy.maxAmountMinor !== undefined && amount > policy.maxAmountMinor) {
-    return {
-      ...base,
-      allow: false,
-      scoreBps: null,
-      agentId: null,
-      proof: null,
-      reason: "over_limit",
-    };
-  }
-  const unknown = (reason) => ({
+  const refused = (reason) => ({
     ...base,
-    allow: amount <= maxUnknown,
+    allow: false,
     scoreBps: null,
     agentId: null,
     proof: null,
-    reason: amount <= maxUnknown ? `${reason}_small_amount_allowed` : reason,
+    reason,
   });
+  if (!Number.isSafeInteger(amount) || amount <= 0) return refused("bad_amount");
+  if (policy.maxAmountMinor !== undefined && amount > policy.maxAmountMinor) {
+    return refused("over_limit");
+  }
+  const unknown = (reason) =>
+    amount <= maxUnknown
+      ? { ...refused(`${reason}_small_amount_allowed`), allow: true }
+      : refused(reason);
 
   if (!/^0x[0-9a-fA-F]{40}$/.test(offer.arlWallet ?? "")) return unknown("no_arl_identity");
-  let agents;
-  try {
-    const res = await f(`${api}/agents/by-wallet/${offer.arlWallet.toLowerCase()}`);
-    if (!res.ok) return unknown("lookup_failed");
-    agents = (await res.json()).agents ?? [];
-  } catch {
-    return unknown("lookup_failed");
-  }
-  if (agents.length === 0) return unknown("no_arl_record");
-
+  // One time limit for the whole lookup: the merchant decides how many agents its wallet stands
+  // behind, so a limit per call would not bound it.
+  const limit = timeLimit(policy.lookupTimeoutMs ?? 10_000);
   let best = null;
-  for (const a of agents) {
+  try {
+    const wallet = offer.arlWallet.toLowerCase();
+    const agents = (await read(f, `${api}/agents/by-wallet/${wallet}`, limit))?.agents;
     // Only plain numeric ids go into a request URL.
-    if (!/^\d{1,30}$/.test(String(a.agentId))) continue;
-    try {
-      const s = await f(`${api}/agents/${String(a.agentId)}/score`);
-      if (!s.ok) continue;
-      const bps = (await s.json()).score_bps;
-      if (typeof bps === "number" && (best === null || bps > best.bps)) {
-        best = { id: String(a.agentId), bps };
-      }
-    } catch {
-      // a score that cannot be read counts as no score
+    if (!Array.isArray(agents) || !agents.every((a) => /^\d{1,30}$/.test(String(a?.agentId)))) {
+      throw new LookupFailed("an answer that is not an agent list");
     }
+    if (agents.length === 0) return unknown("no_arl_record");
+    for (const a of agents) {
+      // A score that cannot be read may be the failing one, so it is never skipped.
+      const answer = await read(f, `${api}/agents/${String(a.agentId)}/score`, limit);
+      const bps = answer?.score_bps;
+      if (bps === null) continue; // no finished verified job yet
+      if (!Number.isInteger(bps)) throw new LookupFailed("an answer that is not a score");
+      if (best === null || bps > best.bps) best = { id: String(a.agentId), bps };
+    }
+  } catch (e) {
+    if (!(e instanceof LookupFailed)) throw e;
+    return refused("lookup_failed");
+  } finally {
+    limit.clear();
   }
   if (best === null) return unknown("no_verified_job");
   const allow = best.bps >= min;

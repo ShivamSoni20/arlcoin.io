@@ -332,17 +332,24 @@ export const DEFAULT_HOLD = [
   "claim_supported",
 ];
 
-/** Release, hold or wait for a payment that waits on delivery (examples/handover-proof/settle.mjs). */
+/**
+ * Release, hold or wait for a payment that waits on delivery (examples/handover-proof/settle.mjs).
+ * `events` are the events `result` was read from. Only the signed chain decides: an event the
+ * check refused (`result.rejected_events`) reaches no step and moves no time (security report
+ * 2026-12-22), and a claim is not a step of the delivery.
+ */
 export function decide(result: RecordResult, terms: Json, events: Json[]): Decision {
   const hold = Array.isArray(terms.hold_on) ? (terms.hold_on as string[]) : DEFAULT_HOLD;
   const held = result.findings.filter((f) => hold.includes(f.code));
   const reasons = held.map((f) => f.code);
   const between = held.find((f) => f.between)?.between;
   const releaseStep = typeof terms.release_on === "string" ? terms.release_on : null;
+  const refused = new Set(result.rejected_events.map((r) => r.index));
+  const chain = events.filter((e, i) => !refused.has(i) && e.step !== "claim");
   const reached = releaseStep
-    ? events.find((e) => e.step === releaseStep && e.record_id === result.record_id)
+    ? chain.find((e) => e.step === releaseStep)
     : result.complete
-      ? events.at(-1)
+      ? chain.at(-1)
       : undefined;
   const done = releaseStep ? Boolean(reached) : result.complete;
   if (done && Number.isInteger(terms.deliver_by) && reached) {

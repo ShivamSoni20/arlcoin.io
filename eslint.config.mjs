@@ -52,11 +52,14 @@ export default defineConfig(
     files: ["examples/partners/**/*.mjs", "examples/visa-check-before-paying/**/*.mjs"],
     languageOptions: {
       globals: {
+        AbortController: "readonly",
         TextEncoder: "readonly",
         URL: "readonly",
+        clearTimeout: "readonly",
         console: "readonly",
         fetch: "readonly",
         process: "readonly",
+        setTimeout: "readonly",
       },
     },
     rules: { "no-console": "off" },

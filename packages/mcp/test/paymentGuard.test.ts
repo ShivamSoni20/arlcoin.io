@@ -182,6 +182,30 @@ describe("arl_check_x402_payment", () => {
     assert.ok(calls.some((u) => u.includes("/by-wallet/")));
   });
 
+  it("judges the larger amount when an entry names both, and never pays on a failed lookup", async () => {
+    const { fetchFn } = fakeApi();
+    const both = await decide(fetchFn, {
+      accepts: accepts({ payTo: NONE, amount: "1", maxAmountRequired: "20000" }),
+      limits: limits(),
+    });
+    assert.equal(both.amount, "20000");
+    assert.deepEqual(codes(both), ["unknown_seller"]);
+    const over = await decide(fetchFn, {
+      accepts: accepts({ amount: "1", maxAmountRequired: "5000001" }),
+      limits: limits(),
+    });
+    assert.deepEqual(codes(over), ["over_limit"]);
+
+    const down = (() => Promise.resolve(new Response("{}", { status: 503 }))) as typeof fetch;
+    const failed = await decide(down, {
+      accepts: accepts({ payTo: NONE, amount: "1" }),
+      limits: limits(),
+    });
+    assert.equal(failed.decision, "deny");
+    assert.deepEqual(codes(failed), ["lookup_failed"]);
+    assert.match(failed.guardReason, /ARL lookup failed \(status 503\)/);
+  });
+
   it("refuses a passing seller when the Proof Rail receipt is missing", async () => {
     const receipt = JSON.parse(
       readFileSync(new URL("./fixtures/proofrail-receipt.json", import.meta.url), "utf8"),

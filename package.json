@@ -8,10 +8,11 @@
   },
   "workspaces": [
     "packages/*",
-    "examples/ai-sdk-verified-job"
+    "examples/ai-sdk-verified-job",
+    "examples/mastra-verified-job"
   ],
   "scripts": {
-    "typecheck": "tsc -p packages/tokenomics && tsc -p packages/deploy && tsc -p packages/payments && tsc -p packages/provider && tsc -p packages/zk && tsc -p packages/sdk && tsc -p packages/telegram-bot && tsc -p packages/n8n-nodes-arl && tsc -p packages/verifier && tsc -p packages/protocol && tsc -p packages/mcp && tsc -p packages/agentkit && tsc -p packages/ai-sdk && tsc -p packages/payment-guard && tsc -p packages/elizaos && tsc -p packages/x402-seller && tsc -p packages/magnet-agent && tsc -p examples/ai-sdk-verified-job",
+    "typecheck": "tsc -p packages/tokenomics && tsc -p packages/deploy && tsc -p packages/payments && tsc -p packages/provider && tsc -p packages/zk && tsc -p packages/sdk && tsc -p packages/telegram-bot && tsc -p packages/n8n-nodes-arl && tsc -p packages/verifier && tsc -p packages/protocol && tsc -p packages/mcp && tsc -p packages/agentkit && tsc -p packages/ai-sdk && tsc -p packages/payment-guard && tsc -p packages/elizaos && tsc -p packages/x402-seller && tsc -p packages/magnet-agent && tsc -p examples/ai-sdk-verified-job && tsc -p examples/mastra-verified-job",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

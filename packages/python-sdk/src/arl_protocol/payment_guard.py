@@ -17,11 +17,15 @@ validators re-ran the seller's past work on Base and signed public proofs.
 requirements under ``method_data[].data``, with ``payTo`` and ``network``) and approves only when
 every one passes, since the payer may pick any of them. A cart with no crypto option has no wallet
 to look up, so it is treated as an unknown seller.
+
+A failed lookup never pays: when the seller's record cannot be read (no answer in time, an error,
+an answer that is not the record) the payment is refused at any amount.
 """
 
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -44,6 +48,37 @@ class PayeeDecision:
     reason: str
     #: The seller's public ARL record, which anyone can open.
     proof: str | None
+    #: True when the seller's record could not be read; such a payment is always refused.
+    lookup_failed: bool = False
+
+
+class _LookupFailed(Exception):
+    """The Agent API gave no usable answer. A seller is never paid on one."""
+
+
+def _reader(get: Get, seconds: float) -> Get:
+    """``get`` with one time limit for all its calls together. Any failure is _LookupFailed."""
+    deadline = time.monotonic() + seconds
+
+    def read(url: str) -> dict:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise _LookupFailed("no answer in time")
+        try:
+            answer = http_get(url, timeout=left) if get is http_get else get(url)
+        except (ArlError, OSError, ValueError) as error:
+            if time.monotonic() >= deadline:
+                raise _LookupFailed("no answer in time") from error
+            raise _LookupFailed(str(error) or type(error).__name__) from error
+        if not isinstance(answer, dict):
+            raise _LookupFailed("an answer that is not the record")
+        return answer
+
+    return read
+
+
+def _digits(value: Any) -> bool:
+    return isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 78
 
 
 def _covered(network: str, any_evm_chain: bool) -> bool:
@@ -60,11 +95,15 @@ def check_payee(
     min_score_bps: int = 7000,
     max_unknown_amount: int = 10_000,
     any_evm_chain: bool = False,
+    lookup_timeout: float = 10.0,
     api_url: str = AGENT_API,
     get: Get = http_get,
 ) -> PayeeDecision:
     """Decide whether to pay ``pay_to``: its best verified ARL score must reach ``min_score_bps``.
-    A seller with no ARL record is paid only up to ``max_unknown_amount`` atomic units."""
+    A seller with no ARL record is paid only up to ``max_unknown_amount``, in atomic units of
+    whatever token it asks for (the default 10000 is 0.01 of a 6-decimal token such as USDC).
+    ``lookup_timeout`` is the longest the whole lookup may take, in seconds; a lookup that fails
+    refuses the payment."""
     api = api_url.rstrip("/")
 
     def unknown(reason: str) -> PayeeDecision:
@@ -74,20 +113,31 @@ def check_payee(
 
     if not _covered(network, any_evm_chain) or not _ADDRESS.match(pay_to or ""):
         return unknown("seller is not on a covered chain, so ARL has no record")
-    try:
-        agents = get(f"{api}/agents/by-wallet/{pay_to}").get("agents") or []
-    except ArlError as error:
-        return unknown(f"ARL lookup failed ({error})")
-    if not agents:
-        return unknown("seller has no ARL record")
+    # One time limit for the whole lookup: the seller decides how many agents its wallet stands
+    # behind, so a limit per call would not bound it.
+    read = _reader(get, lookup_timeout)
     best: tuple[str, int] | None = None
-    for a in agents:
-        try:
-            bps = get(f"{api}/agents/{a['agentId']}/score").get("score_bps")
-        except ArlError:
-            continue
-        if isinstance(bps, int) and (best is None or bps > best[1]):
-            best = (str(a["agentId"]), bps)
+    try:
+        agents = read(f"{api}/agents/by-wallet/{pay_to}").get("agents")
+        if not isinstance(agents, list):
+            raise _LookupFailed("an answer without an agent list")
+        ids = [a.get("agentId") if isinstance(a, dict) else None for a in agents]
+        if not all(_digits(agent_id) for agent_id in ids):
+            raise _LookupFailed("an agent list that is not agent numbers")
+        if not ids:
+            return unknown("seller has no ARL record")
+        for agent_id in ids:
+            # A score that cannot be read may be the failing one, so it is never skipped.
+            bps = read(f"{api}/agents/{agent_id}/score").get("score_bps")
+            if bps is None:
+                continue
+            if isinstance(bps, bool) or not isinstance(bps, int):
+                raise _LookupFailed("an answer that is not a score")
+            if best is None or bps > best[1]:
+                best = (agent_id, bps)
+    except _LookupFailed as failure:
+        return PayeeDecision(pay_to, network, amount, False, None, None,
+                             f"ARL lookup failed ({failure}), so the payment is refused", None, True)
     if best is None:
         return unknown("seller has no finished verified job yet")
     ok = best[1] >= min_score_bps
@@ -113,6 +163,11 @@ def _requirements(data: Any) -> list[dict]:
     return []
 
 
+def _refused(option: dict, reason: str) -> PayeeDecision:
+    return PayeeDecision(str(option.get("payTo", "")), str(option.get("network", "")), 0, False,
+                         None, None, reason, None)
+
+
 def check_ap2_cart(cart_mandate: Any, **options: Any) -> PayeeDecision:
     """Check every crypto payment option of an AP2 CartMandate (object or dict). Returns the
     first refusal, or the last approval when all pass."""
@@ -128,16 +183,20 @@ def check_ap2_cart(cart_mandate: Any, **options: Any) -> PayeeDecision:
                              "cart offers no crypto payment, so ARL has no wallet to check", None)
     last: PayeeDecision | None = None
     for r in found:
-        raw = r.get("amount", r.get("maxAmountRequired", "0"))
         # Security report 2026-12-13: an amount that is not plain ASCII digits (hex, padding)
-        # used to be read as 0 and passed the unknown-seller limit; it is refused instead.
-        if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
-            raw = str(raw)
-        if not (isinstance(raw, str) and raw.isascii() and raw.isdigit() and len(raw) <= 78):
-            return PayeeDecision(str(r.get("payTo", "")), str(r.get("network", "")), 0, False,
-                                 None, None, "the amount is not plain decimal digits, so it is refused",
-                                 None)
-        amount = int(raw)
+        # used to be read as 0 and passed the unknown-seller limit; it is refused instead. So is
+        # an option that names no amount (report 2026-12-22). One that names both ``amount`` and
+        # ``maxAmountRequired`` is judged by the larger: nothing here knows which one is paid.
+        named = [r[key] for key in ("amount", "maxAmountRequired") if key in r]
+        if not named:
+            return _refused(r, "the offer names no amount, so it is refused")
+        amount = 0
+        for raw in named:
+            if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+                raw = str(raw)
+            if not _digits(raw):
+                return _refused(r, "the amount is not plain decimal digits, so it is refused")
+            amount = max(amount, int(raw))
         last = check_payee(str(r.get("network", "")), str(r.get("payTo", "")), amount, **options)
         if not last.approve:
             return last

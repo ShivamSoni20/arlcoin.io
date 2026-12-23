@@ -5,7 +5,9 @@
  * x402 seller. `arlPaymentGuard()` is that callback: it looks up each seller (`payTo`) on ARL
  * Protocol, where staked validators re-ran the seller's past work on Base and signed public proofs,
  * and approves the payment only when the seller's verified score is high enough. A seller with no
- * ARL record can still be paid up to a small amount you choose. Read-only: no key, no transaction.
+ * ARL record can still be paid up to a small amount you choose. When the record cannot be read
+ * (no answer in time, an error, an answer that is not the record) the payment is refused: a seller
+ * is never paid on a failed lookup. Read-only: no key, no transaction.
  *
  * Optional: `proofRail` adds a Proof Rail payee check (https://proofrail.me) next to the ARL record.
  * Off by default. The caller supplies the receipt (bought from Proof Rail over x402); the guard
@@ -28,8 +30,14 @@ export interface PaymentRequirementLike {
 export interface ArlGuardOptions {
   /** Lowest verified score to pay, in basis points (10000 = every finished job approved). Default 7000. */
   minScoreBps?: number;
-  /** Largest amount, in the asset's atomic units, paid to a seller with no ARL record. Default 10000 (0.01 USDC). Set 0 to pay only sellers with a record. */
+  /**
+   * Largest amount paid to a seller with no ARL record, in atomic units of whatever token the
+   * seller asks for. Default 10000, which is 0.01 of a 6-decimal token such as USDC and more of a
+   * token with fewer decimals. Set 0 to pay only sellers with a record.
+   */
   maxUnknownAmount?: bigint;
+  /** Longest one decision may wait for the Agent API, all its calls together, in ms. Default 10000. */
+  lookupTimeoutMs?: number;
   /** Agent API base. Default https://arlcoin.io/api/v1 */
   apiBase?: string;
   fetch?: typeof fetch;
@@ -72,6 +80,8 @@ export interface ArlDecision {
   reason: string;
   /** Where anyone can open the seller's public record. */
   proof: string | null;
+  /** Set when the seller's record could not be read; such a payment is always refused. */
+  lookupFailed?: true;
   /** The Proof Rail payee check, when `proofRail` is set and the ARL record passed. */
   proofRail?: PayeeCheck | null;
 }
@@ -123,10 +133,71 @@ const BASE = "eip155:8453";
 
 // Security report 2026-12-13: an amount that is not plain decimal digits (hex, padding, signs)
 // was read as 0 and so passed the unknown-seller limit, while settlement reads it with BigInt.
-// Such an amount is now refused outright instead of guessed.
-function amountOf(r: PaymentRequirementLike): bigint | null {
-  const raw = r.amount ?? r.maxAmountRequired ?? "0";
-  return typeof raw === "string" && /^[0-9]{1,78}$/.test(raw) ? BigInt(raw) : null;
+// Such an amount is refused outright instead of guessed. So is an offer that names no amount
+// (report 2026-12-22: it was read as 0). An offer that names both `amount` and `maxAmountRequired`
+// is judged by the larger, since the guard cannot know which one the payment will use.
+function amountOf(r: PaymentRequirementLike): bigint | string {
+  const named = [r.amount, r.maxAmountRequired].filter((a) => a !== undefined);
+  if (named.length === 0) return "the offer names no amount, so it is refused";
+  let amount = 0n;
+  for (const raw of named) {
+    if (typeof raw !== "string" || !/^[0-9]{1,78}$/.test(raw)) {
+      return "the amount is not plain decimal digits, so it is refused";
+    }
+    if (BigInt(raw) > amount) amount = BigInt(raw);
+  }
+  return amount;
+}
+
+/** The Agent API gave no usable answer. A seller is never paid on one. */
+class LookupFailed extends Error {}
+
+/** The time one lookup may take: `signal` stops its calls, `up` rejects when the time is over. */
+interface TimeLimit {
+  signal: AbortSignal;
+  up: Promise<never>;
+  clear: () => void;
+}
+
+function timeLimit(ms: number): TimeLimit {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const up = new Promise<never>((_resolve, reject) => {
+    // A timer of its own, not AbortSignal.timeout: that one does not keep a Node process alive,
+    // and a `fetch` that holds nothing open would then end the process with the answer pending.
+    timer = setTimeout(() => {
+      stop.abort();
+      reject(new LookupFailed("no answer in time"));
+    }, ms);
+  });
+  up.catch(() => undefined);
+  return {
+    signal: stop.signal,
+    up,
+    clear: () => {
+      clearTimeout(timer);
+    },
+  };
+}
+
+/** One Agent API call. Racing `limit.up` holds the limit even for a `fetch` that ignores its signal. */
+async function read(f: typeof fetch, url: string, limit: TimeLimit): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await Promise.race([f(url, { signal: limit.signal }), limit.up]);
+  } catch (e) {
+    if (e instanceof LookupFailed) throw e;
+    throw new LookupFailed(limit.signal.aborted ? "no answer in time" : "no answer");
+  }
+  if (!res.ok) throw new LookupFailed(`status ${String(res.status)}`);
+  try {
+    return await Promise.race([res.json(), limit.up]);
+  } catch (e) {
+    if (e instanceof LookupFailed) throw e;
+    throw new LookupFailed(
+      limit.signal.aborted ? "no answer in time" : "an answer that is not JSON",
+    );
+  }
 }
 
 function covered(network: string, anyEvm: boolean): boolean {
@@ -134,11 +205,30 @@ function covered(network: string, anyEvm: boolean): boolean {
   return anyEvm && /^eip155:[0-9]+$/.test(network);
 }
 
-interface ByWallet {
-  agents?: { agentId: string; score?: string }[];
+/** The agent numbers in a by-wallet answer. */
+function agentIds(answer: unknown): string[] {
+  const agents = (answer as { agents?: unknown } | null)?.agents;
+  if (!Array.isArray(agents)) throw new LookupFailed("an answer without an agent list");
+  return agents.map((a) => {
+    const id = (a as { agentId?: unknown } | null)?.agentId;
+    if (typeof id !== "string" || !/^[0-9]{1,78}$/.test(id)) {
+      throw new LookupFailed("an agent list that is not agent numbers");
+    }
+    return id;
+  });
 }
-interface Score {
-  score_bps?: number | null;
+
+/** The score in a score answer: null when the agent has no finished verified job. */
+function scoreOf(answer: unknown): number | null {
+  if (typeof answer !== "object" || answer === null) {
+    throw new LookupFailed("an answer that is not a score");
+  }
+  const bps = (answer as { score_bps?: unknown }).score_bps;
+  if (bps === null || bps === undefined) return null;
+  if (typeof bps !== "number" || !Number.isFinite(bps)) {
+    throw new LookupFailed("an answer that is not a score");
+  }
+  return bps;
 }
 
 /** Checks one payment requirement against the seller's ARL record. */
@@ -158,7 +248,7 @@ async function arlRecordDecision(
   const min = opts.minScoreBps ?? 7000;
   const maxUnknown = opts.maxUnknownAmount ?? 10000n;
   const parsed = amountOf(r);
-  if (parsed === null) {
+  if (typeof parsed === "string") {
     return {
       payTo: r.payTo,
       network: r.network,
@@ -167,7 +257,7 @@ async function arlRecordDecision(
       scoreBps: null,
       agentId: null,
       proof: null,
-      reason: "the amount is not plain decimal digits, so it is refused",
+      reason: parsed,
     };
   }
   const amount = parsed;
@@ -185,19 +275,31 @@ async function arlRecordDecision(
   if (!covered(r.network, opts.anyEvmChain ?? false) || !/^0x[0-9a-fA-F]{40}$/.test(r.payTo)) {
     return unknown("seller is not on a covered chain, so ARL has no record");
   }
-  const res = await f(`${api}/agents/by-wallet/${r.payTo}`);
-  if (!res.ok) return unknown(`ARL lookup failed (${String(res.status)})`);
-  const agents = ((await res.json()) as ByWallet).agents ?? [];
-  if (agents.length === 0) return unknown("seller has no ARL record");
-
+  // One time limit for the whole lookup: the seller decides how many agents its wallet stands
+  // behind, so a limit per call would not bound it.
+  const limit = timeLimit(opts.lookupTimeoutMs ?? 10_000);
   let best: { id: string; bps: number } | null = null;
-  for (const a of agents) {
-    const s = await f(`${api}/agents/${a.agentId}/score`);
-    if (!s.ok) continue;
-    const bps = ((await s.json()) as Score).score_bps;
-    if (typeof bps === "number" && (best === null || bps > best.bps)) {
-      best = { id: a.agentId, bps };
+  try {
+    const agents = agentIds(await read(f, `${api}/agents/by-wallet/${r.payTo}`, limit));
+    if (agents.length === 0) return unknown("seller has no ARL record");
+    for (const id of agents) {
+      // A score that cannot be read may be the failing one, so it is never skipped.
+      const bps = scoreOf(await read(f, `${api}/agents/${id}/score`, limit));
+      if (bps !== null && (best === null || bps > best.bps)) best = { id, bps };
     }
+  } catch (e) {
+    if (!(e instanceof LookupFailed)) throw e;
+    return {
+      ...base,
+      approve: false,
+      scoreBps: null,
+      agentId: null,
+      proof: null,
+      reason: `ARL lookup failed (${e.message}), so the payment is refused`,
+      lookupFailed: true,
+    };
+  } finally {
+    limit.clear();
   }
   if (best === null) return unknown("seller has no finished verified job yet");
   const approve = best.bps >= min;

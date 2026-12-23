@@ -7,14 +7,9 @@ import { SOLUTIONS } from "@/content/solutions.ts";
 import { withBase } from "@/core/basePath.ts";
 
 import { LiveStatus } from "./LiveStatus.tsx";
+import { NavGroup, type NavItem } from "./NavGroup.tsx";
 import { HomeLink } from "./HomeLink.tsx";
 import { SiteLinks } from "./SiteLinks.tsx";
-
-interface NavItem {
-  readonly label: string;
-  readonly href: string;
-  readonly note?: string;
-}
 
 /** The three products, first in the header: each opens the page of a working feature. */
 export const PRODUCTS: readonly NavItem[] = [
@@ -36,42 +31,11 @@ const COMPANY: readonly NavItem[] = [
   { label: "Docs", href: "/docs" },
 ];
 
-/** A header group that opens on click or keyboard, without script. */
-function NavGroup({ label, items }: { label: string; items: readonly NavItem[] }) {
-  return (
-    <details className="nav-group group relative">
-      <summary className="nav-pearl inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5">
-        {label}
-        <span
-          aria-hidden="true"
-          className="text-[11px] opacity-70 transition-transform group-open:rotate-180"
-        >
-          ▾
-        </span>
-      </summary>
-      <ul className="material-surface nav-menu absolute top-full left-1/2 z-40 mt-2 w-[260px] -translate-x-1/2 rounded-[18px] border border-line p-2">
-        {items.map((i) => (
-          <li key={i.href}>
-            <Link
-              href={i.href}
-              prefetch={false}
-              className="flex min-h-11 flex-col justify-center rounded-[12px] px-3 py-2 hover:bg-accent-faint"
-            >
-              <span className="text-[14px] font-semibold text-heading">{i.label}</span>
-              {i.note && <span className="text-[12px] text-fg-muted">{i.note}</span>}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 /** Header of the landing page and the standalone pages: brand, the layers, and the actions. */
 export function SiteHeader({ current }: { current?: "contact" | "faq" | "about" }) {
   return (
     <header className="material-bar sticky top-0 z-30 border-b border-line">
-      <div className="mx-auto flex h-14 max-w-[1320px] items-center justify-between gap-6 px-4 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-[1320px] items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex shrink-0 items-center gap-2.5">
           <HomeLink />
           {/* On phones the Team button takes this place, so the menu stays on screen. */}
@@ -80,18 +44,14 @@ export function SiteHeader({ current }: { current?: "contact" | "faq" | "about" 
           </span>
         </div>
         <nav aria-label="Main" className="hidden xl:block">
-          <ul className="flex items-center gap-7 text-[15px] font-medium tracking-[0.01em] xl:gap-9">
+          <ul className="flex items-center gap-1 text-[14px] font-semibold tracking-[0.01em] min-[1400px]:gap-2">
             <li>
               <NavGroup label="Products" items={PRODUCTS} />
             </li>
             {MAIN.map((m) => (
               <li key={m.href}>
-                <Link
-                  href={m.href}
-                  prefetch={false}
-                  className="nav-pearl inline-flex min-h-11 items-center"
-                >
-                  {m.label}
+                <Link href={m.href} prefetch={false} className="nav-tap">
+                  <span className="nav-pill">{m.label}</span>
                 </Link>
               </li>
             ))}

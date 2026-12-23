@@ -64,6 +64,120 @@ describe("ARL payment guard", () => {
     }
   });
 
+  it("refuses an offer that names no amount, whoever the seller is", async () => {
+    const { fetchFn, calls } = fakeApi();
+    for (const payTo of [NONE, GOOD]) {
+      const d = await checkPayee({ network: "eip155:8453", payTo }, { fetch: fetchFn });
+      assert.equal(d.approve, false);
+      assert.match(d.reason, /names no amount/);
+    }
+    assert.equal(calls.length, 0, "nothing is looked up for an offer that cannot be judged");
+    const nulled = { network: "eip155:8453", payTo: NONE, amount: null } as unknown as {
+      network: string;
+      payTo: string;
+    };
+    assert.equal((await checkPayee(nulled, { fetch: fetchFn })).approve, false);
+  });
+
+  it("judges an offer that names two amounts by the larger one", async () => {
+    const { fetchFn } = fakeApi();
+    const both = (amount: string, maxAmountRequired: string) => ({
+      network: "eip155:8453",
+      payTo: NONE,
+      amount,
+      maxAmountRequired,
+    });
+    for (const offer of [both("1", "5000000"), both("5000000", "1")]) {
+      const d = await checkPayee(offer, { fetch: fetchFn });
+      assert.equal(d.approve, false);
+      assert.equal(d.amount, 5000000n);
+      assert.match(d.reason, /above limit/);
+    }
+    assert.equal((await checkPayee(both("1", "2"), { fetch: fetchFn })).approve, true);
+    const odd = await checkPayee(both("1", "0x2"), { fetch: fetchFn });
+    assert.equal(odd.approve, false);
+    assert.match(odd.reason, /not plain decimal digits/);
+  });
+
+  it("never pays on a failed lookup, however small the amount", async () => {
+    const answers: Record<string, () => Promise<Response>> = {
+      "an error status for the wallet": () => Promise.resolve(new Response("{}", { status: 503 })),
+      "no answer": () => Promise.reject(new TypeError("fetch failed")),
+      "an answer that is not JSON": () => Promise.resolve(new Response("<html>")),
+      "an answer without agents": () => Promise.resolve(Response.json({ error: "busy" })),
+      "agents that are not numbers": () =>
+        Promise.resolve(Response.json({ agents: [{ agentId: "1/../../x" }] })),
+    };
+    for (const [what, answer] of Object.entries(answers)) {
+      const d = await checkPayee(req(NONE, "1"), { fetch: answer });
+      assert.equal(d.approve, false, what);
+      assert.match(d.reason, /^ARL lookup failed \(.+\), so the payment is refused$/, what);
+      assert.equal(d.amount, 1n);
+    }
+  });
+
+  it("does not take a score it could not read for a seller with no finished job", async () => {
+    // Report 2026-12-22: a failed score call was skipped, and the seller was then paid a small
+    // amount as one with no finished verified job. The score that failed may be the failing one.
+    const scores: Record<string, () => Promise<Response>> = {
+      "status 500": () => Promise.resolve(new Response("{}", { status: 500 })),
+      "not JSON": () => Promise.resolve(new Response("oops")),
+      "not a score": () => Promise.resolve(Response.json({ score_bps: "10000" })),
+    };
+    for (const [what, score] of Object.entries(scores)) {
+      const fetchFn = ((url: string | URL) =>
+        String(url).includes("/by-wallet/")
+          ? Promise.resolve(Response.json({ agents: [{ agentId: "1" }, { agentId: "2" }] }))
+          : String(url).endsWith("/agents/1/score")
+            ? Promise.resolve(Response.json({ score_bps: 10000 }))
+            : score()) as typeof fetch;
+      const d = await checkPayee(req(BAD, "1"), { fetch: fetchFn });
+      assert.equal(d.approve, false, what);
+      assert.match(d.reason, /ARL lookup failed/, what);
+    }
+    // A score the API does answer with "none yet" is still an unknown seller.
+    const none = ((url: string | URL) =>
+      Promise.resolve(
+        Response.json(
+          String(url).includes("/by-wallet/")
+            ? { agents: [{ agentId: "3" }] }
+            : { score_bps: null },
+        ),
+      )) as typeof fetch;
+    const d = await checkPayee(req(BAD, "1"), { fetch: none });
+    assert.equal(d.approve, true);
+    assert.match(d.reason, /no finished verified job yet; small amount allowed/);
+  });
+
+  it("stops waiting for the lookup after its time limit and refuses", async () => {
+    const never = ((_url: string | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(init.signal?.reason as Error);
+        });
+      })) as typeof fetch;
+    const started = Date.now();
+    const d = await checkPayee(req(GOOD, "1"), { fetch: never, lookupTimeoutMs: 30 });
+    assert.equal(d.approve, false);
+    assert.match(d.reason, /no answer in time/);
+    assert.ok(Date.now() - started < 2000);
+
+    // A fetch that ignores its signal, or a body that never ends, cannot hold the guard either.
+    const deaf = (() => new Promise<Response>(() => undefined)) as typeof fetch;
+    const unheard = await checkPayee(req(GOOD, "1"), { fetch: deaf, lookupTimeoutMs: 30 });
+    assert.equal(unheard.lookupFailed, true);
+    assert.match(unheard.reason, /no answer in time/);
+    const endless = (() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => new Promise<unknown>(() => undefined),
+      })) as unknown as typeof fetch;
+    const unread = await checkPayee(req(GOOD, "1"), { fetch: endless, lookupTimeoutMs: 30 });
+    assert.equal(unread.lookupFailed, true);
+    assert.match(unread.reason, /no answer in time/);
+  });
+
   it("pays an unknown seller only up to the small limit", async () => {
     const { fetchFn } = fakeApi();
     assert.equal((await checkPayee(req(NONE, "10000"), { fetch: fetchFn })).approve, true);

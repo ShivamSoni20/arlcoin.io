@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arl-protocol"
-version = "0.7.8"
+version = "0.7.10"
 description = "Verify AI agent work and pay through an on-chain escrow on Base: staked validators re-run the work and sign the verdict. Tools for LangChain, CrewAI and Microsoft Agent Framework."
 readme = "README.md"
 license = { text = "Apache-2.0" }

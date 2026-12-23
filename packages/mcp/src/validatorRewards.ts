@@ -1,11 +1,13 @@
-// The validators' share of fee income (owner, 17 Dec 2026; 10% since 19 Dec 2026): 10% of what ARL earns from fees each
+// The validators' share of fee income (owner, 17 Dec 2026; 20% since 21 Dec 2026): 20% of what ARL earns from fees each
 // calendar month (UTC) goes to the validators who checked work that month, in proportion to the
-// verdicts each one signed, and is paid out once a month in ARL at the ARL/USDC pool price.
+// verdicts each one signed, and is paid out once a month. Each share is paid in the currency the
+// income came in (owner, 21 Dec 2026): the part from fees paid in USDC is paid in USDC, the part
+// from fees paid in ARL is paid in ARL, at the ARL/USDC pool price.
 //
 //   GET /api/v1/validators/rewards?month=2026-12
 //
-// Income counted: paid record checks (their value in USDC, whichever token paid), records billed
-// to invoice accounts, and paid verification requests. Verdicts counted: the signatures the queue
+// Income counted: paid record checks (paid in USDC, or in ARL counted at their USDC value), records
+// billed to invoice accounts and paid verification requests (both paid in USDC). Verdicts counted: the signatures the queue
 // stored in that month (each one from a signer with at least 100 ARL of stake on the evaluator).
 // Addresses in `exclude` (the team's own validators) take no share; their part goes to the others.
 // The report is public, so every validator can check its share before the payout.
@@ -15,13 +17,15 @@ import type { Address } from "viem";
 import { usdPerArl } from "./arlPrice.ts";
 import type { D1Like } from "./queue.ts";
 
-export const VALIDATOR_SHARE_PERCENT = 10n;
+export const VALIDATOR_SHARE_PERCENT = 20n;
 export const REWARDS_PATH = /^\/api\/v1\/validators\/rewards\/?$/;
 
 /** What the report reads for one month, between `from` (inclusive) and `to` (exclusive). */
 export interface RewardSources {
-  /** The USDC value of the paid record checks. */
+  /** The paid record checks paid in USDC, in USDC base units. */
   paidChecksUsdc(from: number, to: number): Promise<bigint>;
+  /** The USDC value of the paid record checks paid in ARL. */
+  paidChecksArl(from: number, to: number): Promise<bigint>;
   /** Records billed to invoice accounts in `month` (YYYY-MM). */
   invoicedRecords(month: string): Promise<number>;
   /** Verification requests opened with a paid fee. */
@@ -44,14 +48,24 @@ export interface RewardOptions {
 export interface ValidatorShare {
   validator: Address;
   verdicts: number;
+  /** Paid in USDC: the share of the income that came in USDC. */
   usdc: string;
+  /** The USDC value of the share of the income that came in ARL. */
+  arlValueUsdc: string;
+  /** Paid in ARL: that share at the pool price. */
   arl?: string;
 }
 
 export interface MonthRewards {
   month: string;
   sharePercent: number;
+  /** All income, in USDC value. */
   incomeUsdc: string;
+  /** Income paid in USDC. */
+  incomePaidInUsdc: string;
+  /** The USDC value of the income paid in ARL. */
+  incomePaidInArlUsdc: string;
+  /** The validators' 20%, in USDC value. */
   poolUsdc: string;
   usdPerArl?: number;
   verdicts: number;
@@ -82,37 +96,45 @@ export async function monthRewards(
 ): Promise<MonthRewards> {
   const b = monthBounds(month);
   if (!b) throw new RangeError("month must be YYYY-MM");
-  const [checks, invoiced, requests, sigs] = await Promise.all([
+  const [checks, checksArl, invoiced, requests, sigs] = await Promise.all([
     sources.paidChecksUsdc(b.from, b.to),
+    sources.paidChecksArl(b.from, b.to),
     sources.invoicedRecords(month),
     sources.paidRequests(b.from, b.to),
     sources.signatures(b.from, b.to),
   ]);
-  const income = checks + BigInt(invoiced) * o.usdcPerRecord + BigInt(requests) * o.requestFeeUsdc;
-  const pool = (income * VALIDATOR_SHARE_PERCENT) / 100n;
+  const inUsdc = checks + BigInt(invoiced) * o.usdcPerRecord + BigInt(requests) * o.requestFeeUsdc;
+  const inArl = checksArl;
+  const poolUsdcPart = (inUsdc * VALIDATOR_SHARE_PERCENT) / 100n;
+  const poolArlPart = (inArl * VALIDATOR_SHARE_PERCENT) / 100n;
   const counted = sigs.filter((s) => s.count > 0 && !o.exclude.has(s.signer.toLowerCase()));
   const total = counted.reduce((n, s) => n + s.count, 0);
   // Shares are rounded down; what rounding leaves stays in the Treasury.
   const validators = counted
     .sort((a, b) => b.count - a.count || a.signer.localeCompare(b.signer))
     .map((s) => {
-      const usdc = total === 0 ? 0n : (pool * BigInt(s.count)) / BigInt(total);
+      const part = (pool: bigint) => (total === 0 ? 0n : (pool * BigInt(s.count)) / BigInt(total));
+      const usdc = part(poolUsdcPart);
+      const arlValue = part(poolArlPart);
       const share: ValidatorShare = {
         validator: s.signer.toLowerCase() as Address,
         verdicts: s.count,
         usdc: units(usdc, 6),
+        arlValueUsdc: units(arlValue, 6),
       };
       if (o.tick !== undefined) {
-        // ARL base units worth `usdc` at the pool price, rounded down.
-        share.arl = units(BigInt(Math.floor(Number(usdc) * Math.pow(1.0001, o.tick))), 18);
+        // ARL base units worth `arlValue` at the pool price, rounded down.
+        share.arl = units(BigInt(Math.floor(Number(arlValue) * Math.pow(1.0001, o.tick))), 18);
       }
       return share;
     });
   return {
     month,
     sharePercent: Number(VALIDATOR_SHARE_PERCENT),
-    incomeUsdc: units(income, 6),
-    poolUsdc: units(pool, 6),
+    incomeUsdc: units(inUsdc + inArl, 6),
+    incomePaidInUsdc: units(inUsdc, 6),
+    incomePaidInArlUsdc: units(inArl, 6),
+    poolUsdc: units(poolUsdcPart + poolArlPart, 6),
     ...(o.tick !== undefined ? { usdPerArl: Number(usdPerArl(o.tick).toFixed(6)) } : {}),
     verdicts: total,
     validators,
@@ -131,7 +153,15 @@ export function d1RewardSources(db: D1Like): RewardSources {
     paidChecksUsdc: async (from, to) =>
       BigInt(
         await num(
-          "SELECT SUM(value_usdc) AS n FROM paid_checks WHERE paid_at >= ? AND paid_at < ?",
+          "SELECT SUM(value_usdc) AS n FROM paid_checks WHERE paid_at >= ? AND paid_at < ? AND token IS NOT 'ARL'",
+          from,
+          to,
+        ),
+      ),
+    paidChecksArl: async (from, to) =>
+      BigInt(
+        await num(
+          "SELECT SUM(value_usdc) AS n FROM paid_checks WHERE paid_at >= ? AND paid_at < ? AND token = 'ARL'",
           from,
           to,
         ),

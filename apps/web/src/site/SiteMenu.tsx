@@ -61,14 +61,14 @@ export function SiteMenu({ current }: { current?: "contact" | "faq" | "about" | 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    const onClick = (e: MouseEvent) => {
+    const onClick = (e: PointerEvent) => {
       if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onClick);
+    document.addEventListener("pointerdown", onClick);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("pointerdown", onClick);
     };
   }, [open]);
 
@@ -84,7 +84,7 @@ export function SiteMenu({ current }: { current?: "contact" | "faq" | "about" | 
         onClick={() => setOpen((o) => !o)}
         className="inline-flex min-h-11 items-center"
       >
-        <span className="glass-pill inline-flex h-9 items-center gap-2 rounded-full px-4 text-[15px] font-semibold text-[#f4efe6]">
+        <span className="glass-pill inline-flex h-10 items-center gap-2 rounded-full px-4 text-[15px] font-semibold text-[#f4efe6]">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none">
             <path
               d="M2 4h12M2 8h12M2 12h12"
@@ -100,7 +100,7 @@ export function SiteMenu({ current }: { current?: "contact" | "faq" | "about" | 
         <nav
           id={id}
           aria-label="Menu"
-          className="absolute top-full right-0 mt-2 max-h-[calc(100dvh-5rem)] w-72 overflow-y-auto overscroll-contain rounded-[22px] border border-line bg-surface-1 p-3 shadow-2xl ring-1 ring-black/40"
+          className="absolute top-full right-0 mt-2 max-h-[calc(100dvh-5rem)] w-72 overflow-y-auto rounded-[22px] border border-line bg-surface-1 p-3 shadow-2xl ring-1 ring-black/40"
         >
           {GROUPS.map((g) => (
             <div key={g.title} className="flex flex-col pb-2">

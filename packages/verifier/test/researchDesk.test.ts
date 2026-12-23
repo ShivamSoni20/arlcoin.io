@@ -49,7 +49,10 @@ const fetcher: SourceFetcher = {
     );
   },
 };
-const judge: ModelJudge = { weightsSha256: "c".repeat(64), answers: () => Promise.resolve(true) };
+const judge: ModelJudge = {
+  weightsSha256: "c".repeat(64),
+  answers: (asked) => Promise.resolve(asked.title === task.title),
+};
 
 describe("research desk: writing", () => {
   it("matches sentences by the question's keywords and skips footnote furniture", () => {
@@ -103,5 +106,21 @@ describe("research desk: a bundle the validators approve", () => {
       judge,
     );
     assert.equal(d.approve, true, d.reason);
+  });
+
+  it("reports no answer when the judge says yes to a question no brief can answer", async () => {
+    const bundle = await buildResearchBundle({
+      task,
+      question: QUESTION,
+      chainId: 8453,
+      jobs: "0xa45f9eCC89444CbDdF84A17c0ff520C56Bea735f",
+      jobId: 7n,
+      baseUri: "https://example.org/job-8/",
+      finder,
+      fetcher,
+      judge: { weightsSha256: "c".repeat(64), answers: () => Promise.resolve(true) },
+      model: { name: "qwen2.5:1.5b", runtime: "ollama/0.40.17" },
+    });
+    assert.equal(bundle.answers, false);
   });
 });

@@ -1,8 +1,8 @@
 // Protocol event alerts (security hardening S-4): a read-only scan of the live jobs escrows,
 // verified evaluators and staking contract for the events the owner must know about.
 //
-// - alert: needs a person now (a dispute to rule on, a slash, a refused refund, a dispute closed
-//   without a ruling, a reputation write that failed);
+// - alert: needs a person now (a dispute to rule on, a slash, a refused refund or payment, a
+//   dispute closed without a ruling, a reputation write that failed);
 // - info: normal activity worth a daily look (jobs funded, votes, stake changes, reward periods).
 //
 // Nothing here signs or sends a transaction. On-chain reads use viem (MIT).
@@ -83,6 +83,24 @@ export const WATCHED: readonly Watched[] = [
     action: "The ERC-8004 reputation write failed; check the registry.",
   },
   {
+    kind: "jobs",
+    event: ev(
+      "event RefundDeferred(uint256 indexed jobId, address indexed client, uint256 amount)",
+    ),
+    level: "alert",
+    action: "The token refused the client's refund; tell the client to use claimRefundTo.",
+  },
+  {
+    kind: "jobs",
+    event: ev(
+      "event PaymentDeferred(uint256 indexed jobId, address indexed provider, uint256 amount)",
+    ),
+    level: "alert",
+    action:
+      "The token refused the payment to the provider; tell the provider to use claimPaymentTo.",
+  },
+  {
+    // The evaluators before v11 emitted this themselves; since v11 the escrow does (above).
     kind: "evaluators",
     event: ev("event RefundDeferred(uint256 indexed jobId)"),
     level: "alert",

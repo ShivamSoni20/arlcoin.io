@@ -4,8 +4,8 @@
       "id": "GHSA-mrhx-c7xc-m3w5",
       "package": "zod",
       "scope": ["dapp"],
-      "reason": "Memory exhaustion in zod 4's $ZodArray (fixed in zod 4.6.6). @x402/core and @x402/evm 2.29.0 use zod 4.6.7, and so does everything that loads zod/v4. The app's wallet libraries (WalletConnect, Reown AppKit, Coinbase CDP SDK) still pin zod 3.22-3.25 and load only the zod 3 root, which does not contain the vulnerable code; ARL code does not import zod. scripts/check-zod.mjs fails CI if any of this changes. Remove when the wallet libraries move to zod >= 4.6.6. Reviewed 2026-12-09: the latest @reown/appkit-wallet (2.0.0) still pins zod 3.22.4; @coinbase/cdp-sdk 1.64.0 moved to zod ^4.6.7.",
-      "expires": "2026-12-23"
+      "reason": "Memory exhaustion in zod 4's $ZodArray (fixed in zod 4.6.6). @x402/core and @x402/evm 2.29.0 use zod 4.6.7, and so does everything that loads zod/v4. The app's wallet libraries (WalletConnect, Reown AppKit, Coinbase CDP SDK) still pin zod 3.22-3.25 and load only the zod 3 root, which does not contain the vulnerable code; ARL code does not import zod. scripts/check-zod.mjs fails CI if any of this changes. Remove when the wallet libraries move to zod >= 4.6.6. Reviewed 2026-12-09: the latest @reown/appkit-wallet (2.0.0) still pins zod 3.22.4; @coinbase/cdp-sdk 1.64.0 moved to zod ^4.6.7. Reviewed 2026-12-23: unchanged. @reown/appkit-wallet 2.0.0 is still the latest and pins zod 3.22.4, and RainbowKit 2.2.11 still needs wagmi 2, whose connectors bring these libraries.",
+      "expires": "2027-01-06"
     }
   ]
 }

@@ -9,6 +9,7 @@
 import type { Address, Hex } from "viem";
 
 import {
+  BASE_MAINNET_RETIRED_EVALUATORS,
   BASE_MAINNET_TASK_DEPLOYMENTS,
   decideVerdict,
   type TaskDeployment,
@@ -82,12 +83,28 @@ export interface VerifyChain {
 export interface VerifyOptions {
   chain: VerifyChain;
   deployments?: Record<Token, TaskDeployment>;
+  /** Earlier evaluators per token; a verdict signed for one of them is still read. */
+  retired?: Record<Token, readonly Address[]>;
   /** How the queue is reached; over https at QUEUE_API by default. */
   queue?: QueueCall;
   /** A fresh request id (32 random bytes by default). */
   newRequestId?: () => Hex;
   /** How a repository's branches and tags are read, to resolve a name to a commit id. */
   refs?: RefsCall;
+}
+
+/**
+ * The evaluator a request's verdicts are read for: today's, unless none of them names it and
+ * some name an earlier evaluator of the same token (the newest such one).
+ */
+function signedFor(signatures: unknown[], current: Address, retired: readonly Address[]): Address {
+  const named = new Set<string>();
+  for (const s of signatures) {
+    const ev = (s as { evaluator?: unknown } | null)?.evaluator;
+    if (typeof ev === "string") named.add(ev.toLowerCase());
+  }
+  if (named.has(current.toLowerCase())) return current;
+  return retired.find((ev) => named.has(ev.toLowerCase())) ?? current;
 }
 
 /** Reported to the caller as its own mistake (the HTTP API answers 400 for this name). */
@@ -475,6 +492,7 @@ const MEANING = {
 
 export function verificationTools(opts: VerifyOptions): Tool[] {
   const deployments = opts.deployments ?? BASE_MAINNET_TASK_DEPLOYMENTS;
+  const retired = opts.retired ?? BASE_MAINNET_RETIRED_EVALUATORS;
   const queue: QueueCall = opts.queue ?? ((request) => fetch(request));
   const newRequestId = opts.newRequestId ?? randomId;
 
@@ -646,7 +664,11 @@ export function verificationTools(opts: VerifyOptions): Tool[] {
           throw new Error("the queue returned a request without a deliverable");
         }
         const token: Token = r.token === "USDC" ? "USDC" : "ARL";
-        const evaluator = deployments[token].evaluator;
+        const current = deployments[token].evaluator;
+        const signatures: unknown[] = Array.isArray(r.signatures) ? r.signatures : [];
+        // A request decided before a redeploy carries verdicts signed for the evaluator of its
+        // day. They are read for that evaluator; the signers' stake counts where it is now.
+        const evaluator = signedFor(signatures, current, retired[token]);
         const open = r.open === true;
         const proof = `${PROOF_PAGE}?id=${requestId}`;
         let spec: ReexecSpec;
@@ -681,8 +703,13 @@ export function verificationTools(opts: VerifyOptions): Tool[] {
           const [staked, locked] = await Promise.all([read("stakeOf"), read("lockedOf")]);
           return staked - locked;
         };
+        const stake = async (ev: Address, validator: Address) => {
+          if (ev.toLowerCase() === current.toLowerCase()) return free(ev, validator);
+          const [then, now] = await Promise.all([free(ev, validator), free(current, validator)]);
+          return then > now ? then : now;
+        };
         const decision = await decideVerdict(
-          Array.isArray(r.signatures) ? r.signatures : [],
+          signatures,
           {
             chainId,
             evaluator,
@@ -692,7 +719,7 @@ export function verificationTools(opts: VerifyOptions): Tool[] {
             threshold,
             minStake: VERIFY_MIN_STAKE,
           },
-          free,
+          stake,
         );
         const status =
           decision.outcome === "undecided" ? (open ? "pending" : "undecided") : decision.outcome;

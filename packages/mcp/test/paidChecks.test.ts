@@ -198,6 +198,30 @@ describe("paid record checks", () => {
     assert.equal(usage.amount_usdc, (USDC_CENT * BigInt(ORDER_COUNT)).toString());
   });
 
+  it("counts a paid check made with a partner's key for that partner", async () => {
+    const h = await sha256Hex("partner-key");
+    const store = memoryPaidCheckStore({
+      [h]: { name: "Agent platform", plan: "pay", freeUntil: 0, partner: "crovia" },
+    });
+    await store.addUsage(h, "2027-01", MONTHLY_FREE_RECORDS, 0);
+    const partners: unknown[] = [];
+    const claim = store.claim.bind(store);
+    store.claim = (...args) => {
+      partners.push(args[5]);
+      return claim(...args);
+    };
+    const r = await handlePaidCheck(
+      post(
+        "/api/v1/checks/order-proof",
+        { ...orders, paymentTx: TX },
+        { "x-arl-key": "partner-key" },
+      ),
+      { fee, store, now: () => NOW, readTransfers: pays(USDC_CENT * BigInt(ORDER_COUNT)) },
+    );
+    assert.equal(r.status, 200);
+    assert.deepEqual(partners, ["crovia"]);
+  });
+
   it("keeps a pilot or partner free until its date", async () => {
     const a = await account("pay", NOW + 86_400);
     const r = await handlePaidCheck(

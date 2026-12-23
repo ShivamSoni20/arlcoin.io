@@ -22,6 +22,7 @@ import {
   MAX_SOURCE_BYTES,
   RESEARCH_LOG_VERSION,
   ResearchError,
+  briefAnswers,
   pageText,
   quoteFound,
   type ModelJudge,
@@ -239,7 +240,7 @@ export async function buildResearchBundle(args: {
     })),
   };
   const logBytes = Buffer.from(`${JSON.stringify(log, null, 2)}\n`, "utf8");
-  const answers = await args.judge.answers(args.task, brief.toString("utf8"));
+  const answers = await briefAnswers(args.judge, args.task, brief.toString("utf8"));
   const modelRef: ModelRef = {
     name: args.model.name,
     weights_sha256: args.judge.weightsSha256,

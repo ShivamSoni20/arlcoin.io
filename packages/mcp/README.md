@@ -69,7 +69,8 @@ x402 seller, and returns `allow` or `deny` with a reason `code` and a message fo
 not pay, sign or hold a key. The agent pays afterwards with its own tools.
 
 Pass the seller's `accepts` entry (`network`, `payTo`, `amount` or `maxAmountRequired`, `asset`)
-and the agent's `limits`. The payment is allowed only when all of these hold:
+and the agent's `limits`. When an entry names both amounts, the larger is judged. The payment is
+allowed only when all of these hold:
 
 - The asset is one that `limits.assets` names. The default is USDC on Base,
   `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, the USDC address recorded in
@@ -82,9 +83,10 @@ and the agent's `limits`. The payment is allowed only when all of these hold:
 - The amount, in atomic units, is at most `limits.maxAmount`. A larger amount is `over_limit`,
   including when the seller's verified score would pass.
 - The seller passes the payment guard: verified score at least `limits.minScoreBps` (default
-  7000), or, with no ARL record, no finished verified job, or a failed lookup, at most
-  `limits.maxUnknownAmount` (default 10000). A low score is `low_score`. Above that unknown
-  amount is `unknown_seller`. An optional `limits.proofRail` receipt is checked with the same
+  7000), or, with no ARL record or no finished verified job, at most `limits.maxUnknownAmount`
+  (default 10000, in atomic units of the asset offered). A low score is `low_score`. Above that
+  unknown amount is `unknown_seller`. When the seller's record cannot be read (no answer in time,
+  an error from the Agent API) the payment is refused at any amount as `lookup_failed`. An optional `limits.proofRail` receipt is checked with the same
   rules as the guard, and a failure is `proof_rail`. The tool never buys or fetches the receipt.
 
 `guardApproved` and `guardReason` are the payment guard's own decision. `decision` is `allow`
@@ -95,6 +97,14 @@ only when that decision approves and the agent's limits pass too.
 ARL checks whether the work was delivered. To check the token itself before paying, pair it with
 [402.com.tr](https://402.com.tr) token-verdict (x402 on Base, one free call a day with `&free=1`):
 see [Before and after the payment](../../docs/frameworks.md#before-and-after-the-payment-token-check-plus-delivery-check).
+
+## Where every fee goes
+
+Every fee ARL earns is split the same way: 20% to the partner whose platform the fee came through,
+20% to the validators who checked the work, 30% into the ARL/USDC pools as liquidity, and 30% to the
+ecosystem and the founding team. Partners and validators are paid in the currency each fee came in (USDC or ARL), starting with ARL's first
+fee income. If your platform sends
+checks to ARL, write to team@arlcoin.io. Prices: [arlcoin.io/pricing](https://arlcoin.io/pricing/).
 
 ## Security
 

@@ -1,0 +1,20 @@
+{
+  "name": "@arl/mastra-verified-job",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node demo.ts",
+    "test": "node --test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@mastra/core": "1.91.0",
+    "arl-protocol-sdk": "0.4.5",
+    "viem": "2.56.9",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "typescript": "6.0.3"
+  }
+}

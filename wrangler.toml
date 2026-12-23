@@ -5,7 +5,10 @@
 name = "arlcoin-io"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-10-01"
-compatibility_flags = ["nodejs_compat"]
+# enable_request_signal: a request's signal fires when its client disconnects. The paid routes
+# (packages/x402-seller/src/app.ts) read it to record a settled payment as not yet answered.
+# Cloudflare's default from compatibility date 2026-11-17 on; this date needs the flag.
+compatibility_flags = ["nodejs_compat", "enable_request_signal"]
 
 # Registrations from the former whitelist (closed November 2026, no longer written): ARL's own D1
 # database, schema in db/whitelist/, kept so a registration can still be deleted on request.

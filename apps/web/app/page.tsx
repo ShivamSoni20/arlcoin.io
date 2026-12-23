@@ -253,9 +253,20 @@ const ECOSYSTEM: { title: string; sub: string; items: EcoItem[] }[] = [
   },
   {
     title: "Infrastructure",
-    sub: "The chain and open standards ARL is built on.",
+    sub: "The chains ARL runs on and the open standards it is built on.",
     items: [
-      { name: "Base", href: "/ecosystem/base/" },
+      { name: "Base", logo: "/logos/base.svg", href: "/ecosystem/base/" },
+      { name: "BNB Chain", logo: "/logos/bnb-chain.png", href: "/ecosystem/bnb-chain/" },
+      {
+        name: "OP Mainnet",
+        logo: "/logos/optimism.svg",
+        href: "https://optimistic.etherscan.io/address/0x3A38E4Bb20bb88766fd3E814bb1F0203cd3C3268",
+      },
+      {
+        name: "Polygon",
+        logo: "/logos/polygon.svg",
+        href: "https://polygonscan.com/address/0x3A38E4Bb20bb88766fd3E814bb1F0203cd3C3268",
+      },
       { name: "ERC-8004", href: "/ecosystem/erc-8004/" },
       { name: "x402", href: "/ecosystem/x402/" },
       { name: "Safe", href: "/ecosystem/safe/" },

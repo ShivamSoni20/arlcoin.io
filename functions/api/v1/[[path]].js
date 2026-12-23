@@ -33,6 +33,11 @@ import {
   teamValidatorsFromEnv,
 } from "../../../packages/mcp/src/validatorRewards.ts";
 import {
+  PARTNER_REWARDS_PATH,
+  d1PartnerRewardSources,
+  handlePartnerRewards,
+} from "../../../packages/mcp/src/partnerRewards.ts";
+import {
   PRESENCE_PATH,
   d1PresenceStore,
   handlePresence,
@@ -184,6 +189,21 @@ export function onRequest({ request, env }) {
       usdcPerRecord: base(env.CHECK_FEE_USDC_PER_RECORD) || 10_000n,
       requestFeeUsdc: base(env.FEE_USDC),
       exclude: teamValidatorsFromEnv(env.TEAM_VALIDATORS),
+      tick: () => poolTick(chain),
+    });
+  }
+  // The partners' 20% of the fee income their keys bring in (packages/mcp/src/partnerRewards.ts):
+  // a public monthly report that lists every payment it counts.
+  if (PARTNER_REWARDS_PATH.test(new URL(request.url).pathname)) {
+    if (!env.VERIFICATION_DB) {
+      return new Response(JSON.stringify({ error: "the report is not configured" }), {
+        status: 503,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    }
+    const base = (v) => (/^[0-9]{1,12}$/.test(v ?? "") ? BigInt(v) : 0n);
+    return handlePartnerRewards(request, d1PartnerRewardSources(env.VERIFICATION_DB), {
+      usdcPerRecord: base(env.CHECK_FEE_USDC_PER_RECORD) || 10_000n,
       tick: () => poolTick(chain),
     });
   }

@@ -4,30 +4,64 @@
 
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
 
-const PRIVATE_V4 = [
-  /^0\./,
-  /^10\./,
-  /^127\./,
-  /^169\.254\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^192\.168\./,
-  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
-];
+// Ranges are compared as subnets, never as text: matching the text "fe80" let the rest of
+// fe80::/10 (fe90:: to febf::) through, and fec0::/10 and the NAT64 prefix matched nothing
+// (security report 2026-12-22).
 
+// IPv4 a job may never reach: this machine, private networks, link-local, carrier NAT, and the
+// documentation, benchmark, multicast and reserved blocks.
+const REFUSED_V4 = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.88.99.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+] as const) {
+  REFUSED_V4.addSubnet(network, prefix, "ipv4");
+}
+
+// IPv6 is judged the other way round: only global unicast (2000::/3) is public. Loopback,
+// IPv4-mapped and IPv4-compatible addresses, NAT64 (64:ff9b::/96, which maps any IPv4 address,
+// 127.0.0.1 included), unique local, link-local, site-local and multicast all lie outside it, and
+// so does any range assigned later.
+const GLOBAL_V6 = new BlockList();
+GLOBAL_V6.addSubnet("2000::", 3, "ipv6");
+
+// Inside global unicast: protocol assignments with Teredo (which carries an IPv4 address), 6to4
+// (the same) and the two documentation blocks.
+const REFUSED_V6 = new BlockList();
+for (const [network, prefix] of [
+  ["2001::", 23],
+  ["2001:db8::", 32],
+  ["2002::", 16],
+  ["3fff::", 20],
+] as const) {
+  REFUSED_V6.addSubnet(network, prefix, "ipv6");
+}
+
+/** True unless `ip` is an address on the public internet. Text that is not an address is refused. */
 export function privateAddress(ip: string): boolean {
-  if (isIP(ip) === 4) return PRIVATE_V4.some((r) => r.test(ip));
-  const v6 = ip.toLowerCase();
-  return (
-    v6 === "::1" ||
-    v6 === "::" ||
-    v6.startsWith("fc") ||
-    v6.startsWith("fd") ||
-    v6.startsWith("fe80") ||
-    v6.startsWith("::ffff:")
-  );
+  const address = ip.replace(/%.*$/, "");
+  const family = isIP(address);
+  if (family === 4) return REFUSED_V4.check(address, "ipv4");
+  if (family === 6) {
+    return !GLOBAL_V6.check(address, "ipv6") || REFUSED_V6.check(address, "ipv6");
+  }
+  return true;
 }
 
 /** The host's addresses when it resolves, and only to public ones; otherwise null. */

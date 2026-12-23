@@ -32,7 +32,7 @@ export function InstallApp() {
   return (
     <button
       type="button"
-      className="hidden rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold sm:inline-block"
+      className="btn btn-glass btn-sm hidden sm:inline-flex"
       onClick={() => {
         void prompt.prompt();
         void prompt.userChoice.then(() => {

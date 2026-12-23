@@ -111,8 +111,22 @@ const refs = (): Promise<Response> =>
     ),
   );
 
-function tools(store: QueueStore, over: { poor?: string[]; queue?: QueueCall } = {}) {
-  const all = arlTools({ chain: chain(over.poor), queue: over.queue ?? queueOf(store), refs });
+function tools(
+  store: QueueStore,
+  over: {
+    poor?: string[];
+    queue?: QueueCall;
+    deployments?: typeof BASE_MAINNET_TASK_DEPLOYMENTS;
+    retired?: Record<"ARL" | "USDC", readonly Hex[]>;
+  } = {},
+) {
+  const all = arlTools({
+    chain: chain(over.poor),
+    queue: over.queue ?? queueOf(store),
+    refs,
+    ...(over.deployments ? { deployments: over.deployments } : {}),
+    ...(over.retired ? { retired: over.retired } : {}),
+  });
   const run = (name: string, args: Record<string, unknown>) => {
     const tool = all.find((t) => t.name === name);
     assert.ok(tool, name);
@@ -332,6 +346,47 @@ describe("verification tools", () => {
     const still = await o.run("arl_get_verification", { requestId: again.requestId });
     assert.equal(still.status, "pending");
     assert.equal(still.ignored, 2);
+  });
+
+  it("still reads a proof signed for an earlier evaluator after a redeploy", async () => {
+    const store = memoryStore();
+    const opened = await tools(store).run("arl_request_verification", {
+      repository: REPO,
+      commit: COMMIT,
+    });
+    const about = {
+      requestId: opened.requestId as Hex,
+      specHash: opened.specHash as Hex,
+      deliverable: opened.deliverable as Hex,
+    };
+    await vote(store, first, about, true);
+    await vote(store, second, about, true);
+
+    // The evaluator is redeployed: EVAL is now an earlier one.
+    const NEXT: Hex = "0x00000000000000000000000000000000000000E1";
+    const deployments = {
+      ...BASE_MAINNET_TASK_DEPLOYMENTS,
+      ARL: { ...BASE_MAINNET_TASK_DEPLOYMENTS.ARL, evaluator: NEXT },
+    };
+    const known = tools(store, { deployments, retired: { ARL: [EVAL], USDC: [] } });
+    const kept = await known.run("arl_get_verification", { requestId: about.requestId });
+    assert.equal(kept.status, "approved");
+    assert.equal(kept.evaluator, EVAL);
+    assert.equal(kept.ignored, 0);
+
+    // An evaluator that was never ours decides nothing, and neither do signers without stake.
+    const unknown = tools(store, { deployments, retired: { ARL: [], USDC: [] } });
+    const lost = await unknown.run("arl_get_verification", { requestId: about.requestId });
+    assert.notEqual(lost.status, "approved");
+    assert.equal(lost.ignored, 2);
+    const poor = tools(store, {
+      deployments,
+      retired: { ARL: [EVAL], USDC: [] },
+      poor: validators.map((v) => v.address.toLowerCase()),
+    });
+    const unstaked = await poor.run("arl_get_verification", { requestId: about.requestId });
+    assert.notEqual(unstaked.status, "approved");
+    assert.equal(unstaked.ignored, 2);
   });
 
   it("pins a branch, a tag or a short id to the commit it names", async () => {

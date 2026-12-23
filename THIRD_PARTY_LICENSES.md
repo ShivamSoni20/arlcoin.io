@@ -69,12 +69,13 @@ Exact versions and integrity hashes are recorded in `package-lock.json`.
 
 ## Private example dependencies (not distributed)
 
-| Package          | Version | License    | Purpose                                                                                                   |
-| ---------------- | ------- | ---------- | --------------------------------------------------------------------------------------------------------- |
-| ai               | 7.1.1   | Apache-2.0 | Vercel AI SDK tool objects for `examples/ai-sdk-verified-job`; used as published, no source copied        |
-| arl-ai-sdk       | 0.1.0   | Apache-2.0 | Reuses the provider-record tool in `examples/ai-sdk-verified-job`; used as published, no source copied    |
-| arl-protocol-sdk | 0.4.5   | Apache-2.0 | Base verified-job adapter in `examples/ai-sdk-verified-job`; used as published, no source copied          |
-| zod              | 4.6.7   | MIT        | Input schemas for the AI SDK tools in `examples/ai-sdk-verified-job`; used as published, no source copied |
+| Package          | Version | License    | Purpose                                                                                                                             |
+| ---------------- | ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| ai               | 7.1.1   | Apache-2.0 | Vercel AI SDK tool objects for `examples/ai-sdk-verified-job`; used as published, no source copied                                  |
+| arl-ai-sdk       | 0.1.0   | Apache-2.0 | Reuses the provider-record tool in `examples/ai-sdk-verified-job`; used as published, no source copied                              |
+| arl-protocol-sdk | 0.4.5   | Apache-2.0 | Base verified-job adapter in `examples/ai-sdk-verified-job` and `examples/mastra-verified-job`; used as published, no source copied |
+| zod              | 4.6.7   | MIT        | Input schemas for the AI SDK and Mastra verified-job examples; used as published, no source copied                                  |
+| @mastra/core     | 1.91.0  | Apache-2.0 | Mastra agent and tool objects for `examples/mastra-verified-job`; used as published, no source copied                               |
 
 ### Third-party contracts ARL payments call (deployed, not distributed)
 

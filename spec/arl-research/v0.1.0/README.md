@@ -64,6 +64,11 @@ acceptance rule of the template:
 | `claims-supported` | `check`: every quote appears in the readable text the validator fetched (case, spacing and typographic quotes normalized) |
 | `answers-question` | `model`: a pinned open model the validator runs says the brief answers the task as asked                                  |
 
+The brief is untrusted text written by the party being checked. In the model's prompt it stands
+between two marker lines derived from the brief's own hash, so it cannot close its section. Before
+the task, the validator asks the model a control question no brief can answer: a yes to it means
+the model follows the brief's text, and `answers-question` fails.
+
 A rule the validator cannot check gets no outcome. The vote follows `decideVote`: approve only if
 every rule has an admissible passing outcome; a model verdict is admissible only within the
 policy's budget cap (100 ARL or 100 USDC). The vote's evidence is the canonical hash of

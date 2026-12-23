@@ -19,6 +19,10 @@
 // - an "invoice" account is billed once a month for the records above the free 1,000, instead of
 //   paying per check; GET /api/v1/checks/usage shows the month so far.
 // A caller without a key pays for every record.
+//
+// Partners (owner, 21 Dec 2026): an account can belong to a partner. Every paid check made with
+// that account's key is recorded for the partner, who receives 20% of what it brought in
+// (partnerRewards.ts).
 
 import type { Address, Hex } from "viem";
 
@@ -42,6 +46,8 @@ export interface CheckAccount {
   readonly plan: "pay" | "invoice";
   /** Unix seconds until which every check is free (pilots and partners); 0 for none. */
   readonly freeUntil: number;
+  /** The partner the account's checks are counted for (partnerRewards.ts); none when unset. */
+  readonly partner?: string;
 }
 
 export interface MonthUsage {
@@ -118,6 +124,7 @@ export interface PaidCheckStore {
     records: number,
     at: number,
     income: CheckIncome,
+    partner?: string,
   ): Promise<boolean>;
   account(keyHash: string): Promise<CheckAccount | undefined>;
   usage(keyHash: string, month: string): Promise<MonthUsage>;
@@ -331,7 +338,7 @@ export async function handlePaidCheck(
   const perRecord =
     token === "USDC" ? fee.usdcPerRecord : (fee.arlUsdcPerRecord ?? fee.usdcPerRecord);
   const income = { token, valueUsdc: perRecord * BigInt(due) };
-  if (!(await options.store.claim(hash, kind, due, now, income))) {
+  if (!(await options.store.claim(hash, kind, due, now, income, account?.partner))) {
     return reply(409, { error: "this payment was already used" });
   }
   if (account && keyHash) await options.store.addUsage(keyHash, month, records, 0);
@@ -399,21 +406,32 @@ export function freeKeysFromEnv(value: unknown): Set<string> {
 
 export function d1PaidCheckStore(db: D1Like): PaidCheckStore {
   return {
-    async claim(tx, kind, records, at, income) {
+    async claim(tx, kind, records, at, income, partner) {
       const res = await db
         .prepare(
-          "INSERT OR IGNORE INTO paid_checks (payment_tx, kind, records, paid_at, token, value_usdc) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO paid_checks (payment_tx, kind, records, paid_at, token, value_usdc, partner) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(tx, kind, records, at, income.token, Number(income.valueUsdc))
+        .bind(tx, kind, records, at, income.token, Number(income.valueUsdc), partner ?? null)
         .run();
       return res.meta.changes > 0;
     },
     async account(keyHash) {
       const row = (await db
-        .prepare("SELECT name, plan, free_until FROM check_accounts WHERE key_hash = ?")
+        .prepare("SELECT name, plan, free_until, partner FROM check_accounts WHERE key_hash = ?")
         .bind(keyHash)
-        .first()) as { name: string; plan: "pay" | "invoice"; free_until: number } | null;
-      return row ? { name: row.name, plan: row.plan, freeUntil: row.free_until } : undefined;
+        .first()) as {
+        name: string;
+        plan: "pay" | "invoice";
+        free_until: number;
+        partner: string | null;
+      } | null;
+      if (!row) return undefined;
+      return {
+        name: row.name,
+        plan: row.plan,
+        freeUntil: row.free_until,
+        ...(row.partner ? { partner: row.partner } : {}),
+      };
     },
     async usage(keyHash, month) {
       const row = (await db

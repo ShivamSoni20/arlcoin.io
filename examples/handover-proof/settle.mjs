@@ -7,7 +7,7 @@
 //     "release_on": "received", "hold_on": ["pieces_changed", "weight_changed", ...] }
 //
 // Decision: { action: "release" | "hold" | "wait", reasons: [...], liable_between?: [a, b] }
-//   - release: the record reached the release step, no finding in hold_on, not late;
+//   - release: the signed chain reached the release step, no finding in hold_on, not late;
 //   - hold: a finding in hold_on, a supported claim, or delivery after deliver_by;
 //   - wait: the release step is not reached yet and nothing holds it.
 export const DEFAULT_HOLD = [
@@ -26,11 +26,16 @@ export function decide(result, terms = {}, events = []) {
   for (const f of held) reasons.push(f.code);
   const between = held.find((f) => f.between)?.between;
 
+  // Only the signed chain decides. `events` are the events the result was read from: an event the
+  // check refused (result.rejected_events) reaches no step and moves no time, and a claim is not
+  // a step of the delivery.
   const releaseStep = terms.release_on ?? null;
+  const refused = new Set((result.rejected_events ?? []).map((r) => r.index));
+  const chain = events.filter((e, i) => !refused.has(i) && e?.step !== "claim");
   const reached = releaseStep
-    ? events.find((e) => e.step === releaseStep && e.record_id === result.record_id)
+    ? chain.find((e) => e.step === releaseStep)
     : result.complete
-      ? events.at(-1)
+      ? chain.at(-1)
       : undefined;
   const done = releaseStep ? Boolean(reached) : result.complete === true;
 

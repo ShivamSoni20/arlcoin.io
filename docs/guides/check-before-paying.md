@@ -66,7 +66,9 @@ These are JSON objects. For raw stdio serialize each request on one line. Stop o
 error. Parse `result.content[0].text` as JSON and proceed only if `decision === "allow"` for
 the **same** payment. Inspect `reasons` and `proof` (null if no record). A passing
 `guardApproved` alone can still leave the payment over budget. To see a refusal, lower
-`maxAmount` to `"4999999"` and look for `over_limit`.
+`maxAmount` to `"4999999"` and look for `over_limit`. When the seller's record cannot be read
+(no answer in time, an error, an answer that is not the record) the decision is `deny` with
+`lookup_failed`, at any amount: a failed lookup never pays.
 
 Both tools default to Base USDC. For another EVM chain set `anyEvmChain: true` and restrict
 `networks` and `assets` to the intended chain and token. Cross-chain lookup assumes the

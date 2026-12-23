@@ -313,6 +313,9 @@ try {
 
 ## Mastra (TypeScript)
 
+For a complete verified-job workflow with an offline demo, see the
+[Mastra verified-job example](../examples/mastra-verified-job/README.md).
+
 ```ts
 import { Agent } from "@mastra/core/agent";
 import { MCPClient } from "@mastra/mcp";

@@ -31,7 +31,191 @@ function fakeQueue(requests: unknown[]) {
   return { f, posted };
 }
 
+/** A queue whose answers are scripted: `list(n)` answers the nth read, `post(n)` the nth post. */
+function scriptedQueue(
+  requests: unknown[],
+  script: { list?: (n: number) => Response; post?: (n: number) => Response },
+) {
+  let lists = 0;
+  let posts = 0;
+  // A script that throws stands for a call that gets no answer: the promise rejects.
+  const f = ((_url: string, init?: RequestInit) =>
+    new Promise<Response>((resolve) => {
+      if (init?.method === "POST") {
+        posts += 1;
+        resolve(script.post?.(posts) ?? new Response("{}", { status: 200 }));
+        return;
+      }
+      lists += 1;
+      resolve(script.list?.(lists) ?? new Response(JSON.stringify({ requests }), { status: 200 }));
+    })) as typeof fetch;
+  return { f, posts: () => posts };
+}
+
+const three = [1, 2, 5].map((n) => ({
+  requestId: H(n),
+  spec,
+  deliverable: H(3),
+  evaluator: EVAL,
+  chainId: 8453,
+}));
+
 describe("queue worker", () => {
+  it("keeps a request whose re-run failed while the queue could not be reached", async () => {
+    // A connection that drops mid-pass fails every re-run on its first lookup. The validator
+    // used to give up for good on every open request.
+    const { f } = scriptedQueue(three, {
+      list: (n) => {
+        if (n > 1) throw new TypeError("fetch failed");
+        return new Response(JSON.stringify({ requests: three }), { status: 200 });
+      },
+    });
+    let runs = 0;
+    const out = await queueStep({
+      api: "https://arlcoin.io/api/v1",
+      account,
+      evaluators: [EVAL],
+      done: new Set(),
+      fetch: f,
+      decide: () => {
+        runs += 1;
+        return Promise.reject(new Error("github.com is not a public address"));
+      },
+    });
+    assert.deepEqual(out.handled, []);
+    assert.equal(runs, 1);
+    assert.match(out.log[0] ?? "", /kept: github.com is not a public address/);
+  });
+
+  it("ends the pass when the queue cannot store a verdict", async () => {
+    // Every further verdict would cost a full re-run and meet the same answer.
+    const { f, posts } = scriptedQueue(three, {
+      post: () => new Response('{"error":"the verdict could not be stored"}', { status: 503 }),
+    });
+    let runs = 0;
+    const out = await queueStep({
+      api: "https://arlcoin.io/api/v1",
+      account,
+      evaluators: [EVAL],
+      done: new Set(),
+      fetch: f,
+      decide: () => {
+        runs += 1;
+        return Promise.resolve({ approve: true, evidence: H(4), reason: "reproduced" });
+      },
+    });
+    assert.deepEqual(out.handled, []);
+    assert.equal(runs, 1);
+    assert.equal(posts(), 1);
+    assert.match(out.log[0] ?? "", /not posted: 503/);
+  });
+
+  it("keeps what it handled when a post gets no answer", async () => {
+    const { f } = scriptedQueue(three, {
+      post: (n) => {
+        if (n > 1) throw new TypeError("fetch failed");
+        return new Response("{}", { status: 200 });
+      },
+    });
+    let runs = 0;
+    const out = await queueStep({
+      api: "https://arlcoin.io/api/v1",
+      account,
+      evaluators: [EVAL],
+      done: new Set(),
+      fetch: f,
+      decide: () => {
+        runs += 1;
+        return Promise.resolve({ approve: true, evidence: H(4), reason: "reproduced" });
+      },
+    });
+    assert.deepEqual(out.handled, [H(1)]);
+    assert.equal(runs, 2);
+    assert.match(out.log[1] ?? "", /not posted: no answer/);
+  });
+
+  it("gives up on a request whose verdict the queue will never take, and goes on", async () => {
+    // A request that already holds its 64 signatures answers 409 to every new signer until it
+    // expires (security report 2026-12-22): re-running it on every pass would cost a full run
+    // each time for a verdict that is never stored.
+    const { f, posts } = scriptedQueue(three, {
+      post: (n) =>
+        n === 1
+          ? new Response('{"error":"the request already holds 64 signatures"}', { status: 409 })
+          : new Response("{}", { status: 200 }),
+    });
+    let runs = 0;
+    const pass = (done: ReadonlySet<string>) =>
+      queueStep({
+        api: "https://arlcoin.io/api/v1",
+        account,
+        evaluators: [EVAL],
+        done,
+        fetch: f,
+        decide: () => {
+          runs += 1;
+          return Promise.resolve({ approve: true, evidence: H(4), reason: "reproduced" });
+        },
+      });
+    const first = await pass(new Set());
+    assert.deepEqual(first.handled, [H(1), H(2), H(5)]);
+    assert.match(first.log[0] ?? "", /refused by the queue for good: 409/);
+    const second = await pass(new Set(first.handled));
+    assert.deepEqual(second.handled, []);
+    assert.equal(runs, 3);
+    assert.equal(posts(), 3);
+  });
+
+  for (const status of [403, 429]) {
+    it(`keeps a request whose verdict was refused with ${String(status)}, which can heal`, async () => {
+      const { f } = scriptedQueue(three, {
+        post: (n) =>
+          n === 1
+            ? new Response('{"error":"not now"}', { status })
+            : new Response("{}", { status: 200 }),
+      });
+      let runs = 0;
+      const out = await queueStep({
+        api: "https://arlcoin.io/api/v1",
+        account,
+        evaluators: [EVAL],
+        done: new Set(),
+        fetch: f,
+        decide: () => {
+          runs += 1;
+          return Promise.resolve({ approve: true, evidence: H(4), reason: "reproduced" });
+        },
+      });
+      assert.deepEqual(out.handled, [H(2), H(5)]);
+      assert.equal(runs, 3);
+      assert.match(out.log[0] ?? "", new RegExp(`not posted: ${String(status)}`));
+    });
+  }
+
+  it("goes on with the next request when the queue says one request has closed", async () => {
+    const { f } = scriptedQueue(three, {
+      post: (n) =>
+        n === 1
+          ? new Response('{"error":"the request has closed"}', { status: 410 })
+          : new Response("{}", { status: 200 }),
+    });
+    let runs = 0;
+    const out = await queueStep({
+      api: "https://arlcoin.io/api/v1",
+      account,
+      evaluators: [EVAL],
+      done: new Set(),
+      fetch: f,
+      decide: () => {
+        runs += 1;
+        return Promise.resolve({ approve: true, evidence: H(4), reason: "reproduced" });
+      },
+    });
+    assert.deepEqual(out.handled, [H(1), H(2), H(5)]);
+    assert.equal(runs, 3);
+    assert.match(out.log[0] ?? "", /refused by the queue for good: 410/);
+  });
+
   it("gives up on a request whose re-run throws, once, and goes on with the next", async () => {
     const { f, posted } = fakeQueue([
       { requestId: H(1), spec, deliverable: H(3), evaluator: EVAL, chainId: 8453 },

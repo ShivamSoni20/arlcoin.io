@@ -19,7 +19,7 @@ const offer = {
   description: "Headphones",
 };
 
-/** A fake ARL API: `scores` maps agent id to score_bps (null = score not readable). */
+/** A fake ARL API: `scores` maps agent id to score_bps (null = no finished job, "down" = an error). */
 function api(agents, scores = {}, status = 200) {
   const calls = [];
   const f = async (url) => {
@@ -30,8 +30,8 @@ function api(agents, scores = {}, status = 200) {
     const id = url.split("/agents/")[1].split("/")[0];
     const bps = scores[id];
     return {
-      ok: bps !== null,
-      status: bps === null ? 404 : 200,
+      ok: bps !== "down",
+      status: bps === "down" ? 500 : 200,
       json: async () => ({ score_bps: bps }),
     };
   };
@@ -69,15 +69,45 @@ describe("check before paying with a Visa card", () => {
     assert.deepEqual([d.allow, d.reason], [true, "no_arl_record_small_amount_allowed"]);
   });
 
-  it("treats a failed lookup as unknown, not as approved", async () => {
-    const d = await checkMerchant(offer, { fetch: api([], {}, 500).f });
+  it("never pays on a failed lookup, however small the amount", async () => {
+    const small = { maxUnknownMinor: 5000 };
+    const d = await checkMerchant(offer, { ...small, fetch: api([], {}, 500).f });
     assert.deepEqual([d.allow, d.reason], [false, "lookup_failed"]);
     const thrown = await checkMerchant(offer, {
+      ...small,
       fetch: async () => {
         throw new Error("offline");
       },
     });
     assert.deepEqual([thrown.allow, thrown.reason], [false, "lookup_failed"]);
+    const noList = await checkMerchant(offer, {
+      ...small,
+      fetch: async () => ({ ok: true, status: 200, json: async () => ({ error: "busy" }) }),
+    });
+    assert.deepEqual([noList.allow, noList.reason], [false, "lookup_failed"]);
+  });
+
+  it("does not take a score it could not read for a merchant with no finished job", async () => {
+    // The score that could not be read may be the failing one.
+    const small = { maxUnknownMinor: 5000 };
+    const agents = [{ agentId: "1" }];
+    const down = await checkMerchant(offer, { ...small, fetch: api(agents, { 1: "down" }).f });
+    assert.deepEqual([down.allow, down.reason], [false, "lookup_failed"]);
+    const odd = await checkMerchant(offer, { ...small, fetch: api(agents, { 1: "9000" }).f });
+    assert.deepEqual([odd.allow, odd.reason], [false, "lookup_failed"]);
+    const none = await checkMerchant(offer, { ...small, fetch: api(agents, { 1: null }).f });
+    assert.deepEqual([none.allow, none.reason], [true, "no_verified_job_small_amount_allowed"]);
+  });
+
+  it("stops waiting for the lookup after its time limit and refuses", async () => {
+    const started = Date.now();
+    const d = await checkMerchant(offer, {
+      maxUnknownMinor: 5000,
+      lookupTimeoutMs: 30,
+      fetch: () => new Promise(() => {}),
+    });
+    assert.deepEqual([d.allow, d.reason], [false, "lookup_failed"]);
+    assert.ok(Date.now() - started < 2000);
   });
 
   it("refuses bad amounts and amounts over the buyer's limit before any lookup", async () => {
@@ -95,10 +125,10 @@ describe("check before paying with a Visa card", () => {
     assert.equal(calls.length, 0);
   });
 
-  it("skips agent ids that are not numbers and refuses a non-https API base", async () => {
+  it("refuses an agent list that is not agent numbers, and a non-https API base", async () => {
     const { f, calls } = api([{ agentId: "../x" }, { agentId: "7" }], { 7: 9000 });
     const d = await checkMerchant(offer, { fetch: f });
-    assert.equal(d.agentId, "7");
+    assert.deepEqual([d.allow, d.reason], [false, "lookup_failed"]);
     assert.equal(
       calls.some((u) => u.includes("..")),
       false,

@@ -158,27 +158,76 @@ export async function resolveCommit(
 /** Most redirects the refs request follows. */
 const MAX_REFS_REDIRECTS = 3;
 
+/** The eight 16-bit groups of an IPv6 literal, or null when the text is not one. */
+function ipv6Groups(text: string): number[] | null {
+  let literal = text;
+  // A dotted IPv4 tail, as in ::ffff:127.0.0.1, stands for the last two groups.
+  const tail = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(literal);
+  if (tail) {
+    const [b0, b1, b2, b3] = [Number(tail[2]), Number(tail[3]), Number(tail[4]), Number(tail[5])];
+    if (b0 > 255 || b1 > 255 || b2 > 255 || b3 > 255) return null;
+    const high = ((b0 << 8) | b1).toString(16);
+    const low = ((b2 << 8) | b3).toString(16);
+    literal = `${tail[1] ?? ""}${high}:${low}`;
+  }
+  const halves = literal.split("::");
+  if (halves.length > 2) return null;
+  const groups = (part: string | undefined) =>
+    part === undefined || part === "" ? [] : part.split(":");
+  const head = groups(halves[0]);
+  const rest = halves.length === 2 ? groups(halves[1]) : [];
+  if ([...head, ...rest].some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+  const missing = 8 - head.length - rest.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return null;
+  const value = (group: string) => Number.parseInt(group, 16);
+  return [...head.map(value), ...new Array<number>(missing).fill(0), ...rest.map(value)];
+}
+
 /**
  * Hosts that name this machine or a private network by their literal address (security report
  * 2026-12-14, M-04). A name that resolves to such an address is not caught here; where this
  * runs as ARL's hosted server, the platform has no route to private networks.
+ *
+ * Addresses are compared as numbers, never as text: matching the text "fe80" let the rest of
+ * fe80::/10 through, and fec0::/10, NAT64 and IPv4-mapped literals matched nothing (security
+ * report 2026-12-22). For IPv6 only global unicast (2000::/3) is public, less Teredo and the other
+ * protocol assignments (2001::/23), documentation (2001:db8::/32, 3fff::/20) and 6to4 (2002::/16).
  */
 export function localHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const h = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/%.*$/, "");
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal")) return true;
-  if (h === "::1" || h === "::" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80"))
-    return h.includes(":");
+  if (h.includes(":")) {
+    const groups = ipv6Groups(h);
+    if (groups === null) return true;
+    const [first = 0, second = 0] = groups;
+    if ((first & 0xe000) !== 0x2000) return true;
+    return (
+      (first === 0x2001 && second < 0x0200) ||
+      (first === 0x2001 && second === 0x0db8) ||
+      first === 0x2002 ||
+      (first === 0x3fff && second < 0x1000)
+    );
+  }
   const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
   if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
+  const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
   return (
     a === 0 ||
     a === 10 ||
     a === 127 ||
+    a >= 224 ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168)
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113)
   );
 }
 

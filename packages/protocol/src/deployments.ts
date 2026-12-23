@@ -38,6 +38,31 @@ export const BASE_MAINNET_TASK_DEPLOYMENTS: Record<Token, TaskDeployment> = {
   },
 };
 
+/**
+ * Every earlier evaluator on Base Mainnet for each payment token, newest first
+ * (docs/mainnet-services.md). None takes new jobs. A verdict signed for one of them stays
+ * readable: a proof made before a redeploy names the evaluator of its day.
+ */
+export const BASE_MAINNET_RETIRED_EVALUATORS: Record<Token, readonly Address[]> = {
+  ARL: [
+    "0xa1EC6b1b64C406D978761CfFCE6cafbBE1D2410E", // v10
+    "0x752B276908cBAd2646144d5363Af89690682Fc29", // v9
+    "0xEA538EFb20a254a6Bd6a02FdEe651AE38F14C52e", // v8
+    "0x0D160C869bd2a7AaEDd29e11fc60fdAEf21c3E28", // v7
+    "0xcF87CF8751648919b5A7F3b45795999dFDeE5861", // v6
+    "0x6648e141cb7473822ddBd8bC039b91e5af3259B4", // v5
+  ],
+  USDC: [
+    "0x21AC269d680E300986C1CfD9934F8F6aD436f055", // v10
+    "0x5341Eb853d864B4E9968C855CCcB778a7B1EB0B3", // v9
+    "0xB1E469DB9b9203514E7ff93E8b77f60CC74fbC29", // v8
+    "0x45236f5238192570D08E1A8fE890ddC0f23bC94A", // v7
+    "0x7A00D45598Da7C13feEA8962fc1110FC4Db4D850", // v7
+    "0xc121c4fE9460c55d85dE0175C1C7045235f94c07", // v6
+    "0x6bFfdEace7d0B2F7711f604F0A5D2545be2961AF", // v5
+  ],
+};
+
 /** Same escrow and evaluator addresses on every other chain: one deployer, nonces 3 and 4. */
 const OTHER_CHAIN_JOBS: Address = "0x3A38E4Bb20bb88766fd3E814bb1F0203cd3C3268";
 const OTHER_CHAIN_EVALUATOR: Address = "0x936D86E3b79E42Bb38B5BE5ccda128b35b868090";

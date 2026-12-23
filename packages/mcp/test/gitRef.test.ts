@@ -172,6 +172,53 @@ describe("localHost", () => {
       assert.equal(localHost(h), false, h);
   });
 
+  it("compares address ranges as numbers, not as text", () => {
+    // The whole of fe80::/10 and fec0::/10, NAT64 and literals that carry an IPv4 address
+    // (security report 2026-12-22). A URL writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+    for (const h of [
+      "[fe80::1]",
+      "[fe90::1]",
+      "[feb0::1]",
+      "[febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff]",
+      "[fec0::1]",
+      "[64:ff9b::7f00:1]",
+      "[64:ff9b:1::1]",
+      "[::ffff:7f00:1]",
+      "::ffff:127.0.0.1",
+      "[::7f00:1]",
+      "[fc00::1]",
+      "[ff02::1]",
+      "[100::1]",
+      "[2001::1]",
+      "[2001:db8::1]",
+      "[2002:7f00:1::1]",
+      "[3fff::1]",
+      "[::]",
+      "[fe80::1%25eth0]",
+      "[1::2::3]",
+      "192.0.2.1",
+      "198.18.0.1",
+      "198.51.100.7",
+      "203.0.113.9",
+      "224.0.0.1",
+      "255.255.255.255",
+    ])
+      assert.equal(localHost(h), true, h);
+    for (const h of [
+      "[2606:4700:4700::1111]",
+      "[2a00:1450:4001:81b::200e]",
+      "[2001:4860:4860::8888]",
+      "[2001:200::1]",
+      "100.63.255.255",
+      "100.128.0.1",
+      "198.17.255.255",
+      "198.20.0.1",
+      "223.255.255.255",
+    ])
+      assert.equal(localHost(h), false, h);
+    assert.equal(new URL("https://[::ffff:127.0.0.1]/r").hostname, "[::ffff:7f00:1]");
+  });
+
   it("refuses a repository on a private address before any request", async () => {
     await assert.rejects(
       resolveCommit("https://169.254.169.254/repo", "main"),

@@ -34,7 +34,7 @@ export interface PaymentDecision {
   reasons: PaymentReason[];
   payTo: string;
   network: string;
-  /** Atomic units of the asset, from `amount` or, when that is absent, `maxAmountRequired`. */
+  /** Atomic units of the asset, from `amount` or `maxAmountRequired`: the larger when both are sent. */
   amount: string;
   asset: string | null;
   scoreBps: number | null;
@@ -113,8 +113,12 @@ function parseAccepts(v: unknown): Payment {
     v.maxAmountRequired === undefined
       ? undefined
       : decimal(v.maxAmountRequired, "accepts.maxAmountRequired");
-  // x402 v2 sends `amount`; v1 sent `maxAmountRequired`. The guard reads them in that order.
-  const resolved = amount ?? legacy;
+  // x402 v2 sends `amount`; v1 sent `maxAmountRequired`. When both are sent the larger is judged,
+  // as the guard does: nothing here knows which one the payment will use.
+  const resolved =
+    amount !== undefined && legacy !== undefined && BigInt(legacy) > BigInt(amount)
+      ? legacy
+      : (amount ?? legacy);
   if (resolved === undefined) {
     throw new PaymentInputError(
       "accepts.amount or accepts.maxAmountRequired must be a whole number of atomic units",
@@ -190,6 +194,7 @@ function guardDenial(d: ArlDecision): PaymentReason | null {
   if (d.proofRail !== undefined || d.reason.includes("Proof Rail")) {
     return { code: "proof_rail", message: d.reason };
   }
+  if (d.lookupFailed === true) return { code: "lookup_failed", message: d.reason };
   if (d.scoreBps !== null) return { code: "low_score", message: d.reason };
   return { code: "unknown_seller", message: d.reason };
 }
@@ -325,7 +330,8 @@ export function x402PaymentTool(opts: PaymentToolOptions = {}): Tool {
             },
             maxAmountRequired: {
               type: "string",
-              description: "Amount in atomic units (x402 v1). Used when amount is absent.",
+              description:
+                "Amount in atomic units (x402 v1). When amount is sent too, the larger is judged.",
             },
             asset: { type: "string", description: "Token contract the payment is in" },
           },
