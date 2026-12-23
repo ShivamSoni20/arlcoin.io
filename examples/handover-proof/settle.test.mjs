@@ -79,6 +79,21 @@ describe("conditional settlement", () => {
     });
   });
 
+  it("a forged early copy of the release step, first in the file, does not undo lateness", () => {
+    let received;
+    const { result, events } = one("C-2001", undefined, (all) => {
+      received = all.find((e) => e.step === "received");
+      all.unshift({ ...received, ts: 1, signature: BOGUS });
+    });
+    assert.equal(result.complete, true);
+    assert.deepEqual(
+      result.rejected_events.map((e) => [e.index, e.step]),
+      [[0, "received"]],
+    );
+    const terms = { release_on: "received", deliver_by: received.ts - 10 };
+    assert.deepEqual(decide(result, terms, events), { action: "hold", reasons: ["late"] });
+  });
+
   it("a claim signed after the delivery does not make the delivery late", () => {
     const { result, events } = one("C-2003");
     const received = events.find((e) => e.step === "received");

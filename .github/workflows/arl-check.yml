@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: armanalabsai/arlcoin.io/actions/verify@9f0ce594580d7b344795d60edaf6648da2dd1333
+      - uses: armanalabsai/arlcoin.io/actions/verify@43ff915906937da4801ed1917346af6285218b42
         with:
           runtime: node
           directory: examples/partners/epochrail-signed-diff

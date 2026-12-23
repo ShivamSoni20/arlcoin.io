@@ -115,6 +115,24 @@ describe("handover proof", () => {
     assert.deepEqual(rec.settlement, { action: "hold", reasons: ["late"] });
   });
 
+  it("a forged early copy of the release step, first in the file, does not undo lateness", async () => {
+    const late = copy(records);
+    const events = recordsOf(late)[0]?.events ?? [];
+    const received = events.find((e) => e.step === "received") as { step: string; ts: number };
+    const forged = { ...copy(received), ts: 1, signature: `0x${"11".repeat(65)}` };
+    events.unshift(forged);
+    const r = await checkHandover(registry, late, {
+      "C-2001": { release_on: "received", deliver_by: received.ts - 10 },
+    });
+    const rec = r.records[0];
+    assert.equal(rec?.complete, true);
+    assert.deepEqual(
+      rec.rejected_events.map((e) => [e.index, e.step]),
+      [[0, "received"]],
+    );
+    assert.deepEqual(rec.settlement, { action: "hold", reasons: ["late"] });
+  });
+
   it("a claim signed after the delivery does not make the delivery late", async () => {
     const received = recordsOf(records)[2]?.events.find((e) => e.step === "received");
     const r = await checkHandover(registry, records, {
